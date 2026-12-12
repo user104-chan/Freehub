@@ -23,6 +23,7 @@ import { randomUUID } from 'node:crypto'
 import { MongoClient, ServerApiVersion } from 'mongodb'
 
 const CREA_AUTORI = process.argv.includes('--crea-autori')
+const SVUOTA = process.argv.includes('--svuota')
 const PASSWORD_DEMO = 'FreeHubDemo-2025'
 
 // ── 1. I dati di esempio vivono in src (moduli ES con alias «@»): li
@@ -110,6 +111,23 @@ await mongo.connect()
 const db = mongo.db(process.env.MONGODB_DB ?? 'freehub')
 const progetti = db.collection('projects')
 const commenti = db.collection('comments')
+
+// ── Modalità «svuota»: rimuove SOLO i progetti di esempio (per slug) e ogni
+// commento, like, lettura, segnalazione o notifica legata a quelli. I tuoi
+// progetti pubblicati dal sito restano al loro posto.
+if (SVUOTA) {
+  const slugEsempio = progettiEsempio.map((p) => p.slug)
+  const seminati = await progetti.find({ slug: { $in: slugEsempio } }, { projection: { id: 1, titolo: 1 } }).toArray()
+  const id = seminati.map((p) => p.id)
+  for (const collezione of ['comments', 'likes', 'reading', 'reports', 'moderation_queue', 'notifiche', 'interazioni']) {
+    const esito = await db.collection(collezione).deleteMany({ project_id: { $in: id } })
+    if (esito.deletedCount > 0) console.log(`  - ${collezione}: ${esito.deletedCount} righe tolte`)
+  }
+  const tolto = await progetti.deleteMany({ id: { $in: id } })
+  console.log(`Catalogo svuotato: ${tolto.deletedCount} progetti di esempio rimossi.`)
+  await mongo.close()
+  process.exit(0)
+}
 
 console.log('— Creatori su Supabase:')
 const idPerAutore = new Map()

@@ -27,7 +27,7 @@ Il catalogo parte vuoto. Per riempirlo con i 16 progetti, i commenti e le recens
 node server/seed.mjs
 ```
 
-Lo script è idempotente e "collega" anche i creatori: i contenuti portano un marcatore `autore_demo`; quando un creatore di esempio esiste su Supabase (stesso username: `nova-dev`, `pixelmara`, `codicelibero`, `storie-perdute`, `audio-lab`, `marta-disegna`), un nuovo lancio collega i suoi progetti e commenti al profilo vero. Per crearli direttamente dallo script: `node server/seed.mjs --crea-autori` (richiede «Confirm email» disattivato in Authentication → Sign In / Providers → Email, altrimenti il piano gratuito blocca le email di conferma). Password comune degli account demo: `FreeHubDemo-2025`; email segnaposto `@freehub.test`. e **npm**
+Lo script è idempotente e "collega" anche i creatori: i contenuti portano un marcatore `autore_demo`; quando un creatore di esempio esiste su Supabase (stesso username: `nova-dev`, `pixelmara`, `codicelibero`, `storie-perdute`, `audio-lab`, `marta-disegna`), un nuovo lancio collega i suoi progetti e commenti al profilo vero. Per crearli direttamente dallo script: `node server/seed.mjs --crea-autori` (richiede «Confirm email» disattivato in Authentication → Sign In / Providers → Email, altrimenti il piano gratuito blocca le email di conferma). Password comune degli account demo: `FreeHubDemo-2025`; email segnaposto `@freehub.test`. Per rimuovere dal catalogo i soli progetti di esempio (i tuoi restano): `node server/seed.mjs --svuota`. e **npm**
 - Un cluster su [MongoDB Atlas](https://cloud.mongodb.com/) per progetti, commenti e segnalazioni
 - Un progetto su [Supabase](https://supabase.com) per accesso, profili/ruoli e archivio file
 
