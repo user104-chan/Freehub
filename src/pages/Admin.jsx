@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, ExternalLink, EyeOff, Flag, ShieldAlert, Trash2 } from 'lucide-react'
+import { Bot, Check, ExternalLink, Eye, EyeOff, Flag, MessageSquare, ShieldAlert, Trash2 } from 'lucide-react'
 import * as db from '@/lib/db'
+import { riassuntoSegnalazioni } from '@/lib/moderazione'
 import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto } from '@/components/ui/card'
 import { BadgeTipo } from '@/components/ui/badge'
 import { Schede, SchedeContenuto, SchedeElenco, SchedeGrilletto } from '@/components/ui/schede'
 import { usaTitoloPagina } from '@/lib/hooks'
-import { tempoTrascorso, formattaDimensione } from '@/lib/utils'
+import { cn, tempoTrascorso, formattaDimensione } from '@/lib/utils'
 
 // Riga di un progetto in coda
 function RigaCoda({ progetto, suApprova, suNascondi, suElimina, staLavorando }) {
@@ -28,6 +29,15 @@ function RigaCoda({ progetto, suApprova, suNascondi, suElimina, staLavorando }) 
           di @{progetto.autore?.username ?? '?'} · {formattaDimensione(progetto.file_dimensione)} ·
           pubblicato {tempoTrascorso(progetto.creato_il)}
         </p>
+        {/* Il giudizio del moderatore AI, se ne è preoccupato (Fase 5) */}
+        {progetto.motivo_ai && (
+          <p className="mt-1.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+            <Bot className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              AI ({progetto.punteggio_ai ?? 0} punti): {progetto.motivo_ai}
+            </span>
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         {progetto.stato !== 'approvato' && (
@@ -53,22 +63,64 @@ function RigaCoda({ progetto, suApprova, suNascondi, suElimina, staLavorando }) 
   )
 }
 
-// Riga di una segnalazione
-function RigaSegnalazione({ segnalazione, suRisolvi, staLavorando }) {
+// Riga di un commento nascosto (dal filtro AI o da un moderatore), da revisionare
+function RigaCommentoNascosto({ commento, suRiapri, suElimina, staLavorando }) {
   return (
-    <li className="flex flex-col gap-2 rounded-xl border bg-card p-4 sm:flex-row sm:items-center">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm">{segnalazione.motivo}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          progetto {segnalazione.target_id.slice(0, 8)}… · ricevuta {tempoTrascorso(segnalazione.creato_il)}
-        </p>
+    <li className="rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">{commento.autore?.nome ?? 'Sconosciuto'}</span>
+        <span className="text-xs text-muted-foreground">· {tempoTrascorso(commento.creato_il)}</span>
+        {commento.progetto_slug ? (
+          <Link
+            to={`/p/${commento.progetto_slug}`}
+            className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            {commento.progetto_titolo} <ExternalLink className="size-3" aria-hidden="true" />
+          </Link>
+        ) : (
+          <span className="ml-auto text-xs text-muted-foreground">{commento.progetto_titolo}</span>
+        )}
       </div>
-      {segnalazione.stato === 'aperta' ? (
-        <Bottone variante="contorno" dimensione="sm" disabled={staLavorando} onClick={() => suRisolvi(segnalazione)}>
-          <Check /> Risolta
+      <p className="mt-2 rounded-lg bg-muted/40 p-2.5 text-sm">{commento.testo}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Bottone variante="contorno" dimensione="sm" disabled={staLavorando} onClick={suRiapri}>
+          <Eye /> Riapri (non era grave)
         </Bottone>
-      ) : (
-        <span className="text-xs text-muted-foreground">risolta ✓</span>
+        <Bottone variante="distruttivo" dimensione="sm" disabled={staLavorando} onClick={suElimina}>
+          <Trash2 /> Elimina
+        </Bottone>
+      </div>
+    </li>
+  )
+}
+
+// Un gruppo di segnalazioni sullo stesso contenuto, con riassunto dell'AI
+function RigaGruppoSegnalazioni({ gruppo, suRisolvi, staLavorando }) {
+  return (
+    <li className="rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={cn(
+            'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
+            gruppo.aperte > 0 ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          {gruppo.aperte > 0 ? `${gruppo.aperte} aperte` : 'risolte ✓'}
+        </span>
+        <p className="min-w-0 flex-1 text-sm">{gruppo.riassunto}</p>
+        {gruppo.aperte > 0 && (
+          <Bottone variante="contorno" dimensione="sm" disabled={staLavorando} onClick={suRisolvi}>
+            <Check /> Risolvi tutte
+          </Bottone>
+        )}
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">contenuto {gruppo.target_id.slice(0, 8)}…</p>
+      {gruppo.dettagli.length > 1 && (
+        <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+          {gruppo.dettagli.map((dettaglio, i) => (
+            <li key={i}>• {dettaglio}</li>
+          ))}
+        </ul>
       )}
     </li>
   )
@@ -82,20 +134,24 @@ export default function Admin() {
   const [scheda, setScheda] = useState('coda')
   const [coda, setCoda] = useState(null)
   const [segnalazioni, setSegnalazioni] = useState(null)
+  const [commentiNascosti, setCommentiNascosti] = useState(null)
   const [errore, setErrore] = useState(null)
   const [staLavorando, setStaLavorando] = useState(false)
 
   const carica = useCallback(async () => {
     setErrore(null)
     try {
-      const [codaNuova, segnalazioniNuove] = await Promise.allSettled([
+      const [codaNuova, segnalazioniNuove, commentiNuovi] = await Promise.allSettled([
         db.elencoModerazione(),
         db.elencoSegnalazioni(),
+        db.elencoCodaCommenti(),
       ])
       if (codaNuova.status === 'fulfilled') setCoda(codaNuova.value)
       else setCoda([])
       if (segnalazioniNuove.status === 'fulfilled') setSegnalazioni(segnalazioniNuove.value)
       else setSegnalazioni([])
+      if (commentiNuovi.status === 'fulfilled') setCommentiNascosti(commentiNuovi.value)
+      else setCommentiNascosti([])
     } catch (e) {
       setErrore(e.message)
     }
@@ -168,8 +224,9 @@ export default function Admin() {
       <header>
         <h1 className="text-2xl font-bold">Moderazione</h1>
         <p className="text-sm text-muted-foreground">
-          Approva, nascondi o elimina i progetti. L'AI moderatrice arriverà nella Fase 5: l'AI
-          nasconde e propone, l'admin conferma con un click.
+          Il filtro AI (Fase 5) giudica progetti e commenti con regole semplici: rischio basso →
+          approvato, medio → in attesa, alto → nascosto. L'AI nasconde e propone, mai cancella:
+          qui confermi o riapri con un click.
         </p>
       </header>
 
@@ -185,6 +242,10 @@ export default function Admin() {
             Coda ({inAttesa.length})
           </SchedeGrilletto>
           <SchedeGrilletto value="nascosti">Nascosti ({nascosti.length})</SchedeGrilletto>
+          <SchedeGrilletto value="commenti">
+            <MessageSquare className="mr-1 inline size-3.5" aria-hidden="true" />
+            Commenti ({(commentiNascosti ?? []).length})
+          </SchedeGrilletto>
           <SchedeGrilletto value="segnalazioni">
             Segnalazioni ({(segnalazioni ?? []).filter((s) => s.stato === 'aperta').length})
           </SchedeGrilletto>
@@ -242,6 +303,36 @@ export default function Admin() {
           )}
         </SchedeContenuto>
 
+        <SchedeContenuto value="commenti" className="mt-4">
+          {commentiNascosti === null ? (
+            <p className="text-sm text-muted-foreground">Carico…</p>
+          ) : commentiNascosti.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+              Nessun commento nascosto: il filtro AI non ha bloccato nulla ✓
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {commentiNascosti.map((c) => (
+                <RigaCommentoNascosto
+                  key={c.id}
+                  commento={c}
+                  staLavorando={staLavorando}
+                  suRiapri={() => conRicarica(() => db.riapriCommento(c.id))}
+                  suElimina={() => {
+                    if (window.confirm('Eliminare davvero questo commento? Non si può annullare.')) {
+                      conRicarica(() => db.eliminaCommento(c.id))
+                    }
+                  }}
+                />
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">
+            Qui finiscono i commenti nascosti dal filtro AI (rischio alto) e dai moderatori:
+            riaprili se era un falso allarme, o eliminali.
+          </p>
+        </SchedeContenuto>
+
         <SchedeContenuto value="segnalazioni" className="mt-4">
           {!segnalazioni ? (
             <p className="text-sm text-muted-foreground">Carico…</p>
@@ -252,19 +343,24 @@ export default function Admin() {
             </div>
           ) : (
             <ul className="space-y-3">
-              {segnalazioni.map((s) => (
-                <RigaSegnalazione
-                  key={s.id}
-                  segnalazione={s}
+              {/* L'AI raggruppa per contenuto, ordina per gravità e riassume (Fase 5) */}
+              {riassuntoSegnalazioni(segnalazioni).map((gruppo) => (
+                <RigaGruppoSegnalazioni
+                  key={gruppo.target_id}
+                  gruppo={gruppo}
                   staLavorando={staLavorando}
-                  suRisolvi={(segnalazione) => conRicarica(() => db.risolviSegnalazione(segnalazione.id))}
+                  suRisolvi={() =>
+                    conRicarica(async () => {
+                      for (const id of gruppo.idAperte) await db.risolviSegnalazione(id)
+                    })
+                  }
                 />
               ))}
             </ul>
           )}
           <p className="mt-3 text-xs text-muted-foreground">
-            In Fase 5 l'AI raggrupperà le segnalazioni sullo stesso contenuto, le ordinerà per
-            gravità e scriverà un riassunto.
+            Le segnalazioni sullo stesso contenuto sono raggruppate, ordinate per gravità e
+            riassunte in una riga: «Risolvi tutte» chiude l'intero gruppo.
           </p>
         </SchedeContenuto>
       </Schede>

@@ -14,6 +14,7 @@
 
 import { autoriEsempio, commentiEsempio, progettiEsempio } from '@/data/progetti-esempio'
 import { punteggioTendenza } from '@/lib/trending'
+import { valutaContenuto } from '@/lib/moderazione'
 import { supabase, modalitaDati as MODALITA } from '@/lib/supabase'
 
 export const modalitaDati = MODALITA
@@ -373,13 +374,25 @@ export async function pubblicaProgetto(dati, idUtente) {
     slug = `${base}-${n}`
   }
 
+  // Moderatore AI (Fase 5): il primo giudizio arriva dalle regole condivise
+  // con l'API. Basso → online subito; medio → in attesa; alto → nascosto.
+  const giudizio = valutaContenuto({ titolo: dati.titolo, descrizione: dati.descrizione, tag: dati.tag })
+  const statoAi = { basso: 'approvato', medio: 'in_attesa', alto: 'nascosto' }[giudizio.rischio]
+
   const { data, error } = await supabase
     .from('projects')
-    .insert({ ...dati, autore_id: idUtente, slug, stato: 'in_attesa' })
-    .select('id, slug')
+    .insert({
+      ...dati,
+      autore_id: idUtente,
+      slug,
+      stato: statoAi,
+      punteggio_ai: giudizio.punteggio,
+      motivo_ai: giudizio.motivi.join('; ') || null,
+    })
+    .select('id, slug, stato')
     .single()
   if (error) throw new Error(messaggioErrore(error))
-  return data
+  return { ...data, rischio: giudizio.rischio, motivo: giudizio.motivi.join('; ') || null }
 }
 
 /** Coda di moderazione: progetti «in_attesa» e «nascosto» (solo moderatori). */
@@ -467,6 +480,44 @@ export async function risolviSegnalazione(id) {
     return
   }
   const { error } = await supabase.from('reports').update({ stato: 'risolta' }).eq('id', id)
+  if (error) throw new Error(messaggioErrore(error))
+}
+
+/* ── Moderazione AI (Fase 5): revisione dei commenti nascosti ── */
+
+/** Elenco dei commenti nascosti (dall'AI o dai moderatori), per la revisione. */
+export async function elencoCodaCommenti() {
+  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    const righe = await richiestaMongo('/moderation/comments')
+    return righe.map((r) => ({ ...r, autore: personaDaProfilo(r.autore) }))
+  }
+  const { data, error } = await supabase
+    .from('comments')
+    .select('*, progetto:projects(titolo, slug), autore:profiles(*)')
+    .eq('nascosto', true)
+    .order('creato_il', { ascending: false })
+    .limit(100)
+  if (error) throw new Error(messaggioErrore(error))
+  return (data ?? []).map((r) => ({
+    ...r,
+    autore: personaDaProfilo(r.autore),
+    progetto_titolo: r.progetto?.titolo ?? '(progetto eliminato)',
+    progetto_slug: r.progetto?.slug ?? null,
+  }))
+}
+
+/** Riapre un commento nascosto dopo la revisione (solo moderatori). */
+export async function riapriCommento(id) {
+  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    await richiestaMongo(`/moderation/comments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: { nascosto: false },
+    })
+    return
+  }
+  const { error } = await supabase.from('comments').update({ nascosto: false }).eq('id', id)
   if (error) throw new Error(messaggioErrore(error))
 }
 
@@ -564,9 +615,19 @@ export async function pubblicaCommento({ progettoId, testo, parentId = null, vot
     })
     return { ...riga, autore: personaDaProfilo(riga.autore), risposte: [] }
   }
+  // Il filtro AI decide la visibilità iniziale del commento (Fase 5):
+  // rischio alto → nascosto subito, in attesa di revisione umana.
+  const giudizio = valutaContenuto({ testo })
   const { data, error } = await supabase
     .from('comments')
-    .insert({ project_id: progettoId, testo, parent_id: parentId, voto, user_id: idUtente })
+    .insert({
+      project_id: progettoId,
+      testo,
+      parent_id: parentId,
+      voto,
+      user_id: idUtente,
+      nascosto: giudizio.rischio === 'alto',
+    })
     .select('*, autore:profiles(*)')
     .single()
   if (error) throw new Error(messaggioErrore(error))

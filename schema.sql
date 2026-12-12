@@ -59,6 +59,11 @@ create index if not exists projects_stato_idx   on public.projects (stato);
 create index if not exists projects_tipo_idx    on public.projects (tipo);
 create index if not exists projects_autore_idx  on public.projects (autore_id);
 
+-- (Fase 5) Il giudizio del moderatore AI, scritto accanto al progetto:
+-- punteggio (0 = nessun problema) e motivazione leggibile per l'admin.
+alter table public.projects add column if not exists punteggio_ai numeric;
+alter table public.projects add column if not exists motivo_ai    text;
+
 -- ─────────────────────────────────────────────────────────────────────
 -- 3. LIKE — uno per utente per progetto
 -- ─────────────────────────────────────────────────────────────────────

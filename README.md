@@ -2,7 +2,7 @@
 
 Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li installano (o li leggono nel browser) e interagiscono con like, commenti e «Segui». Gratis e open source.
 
-> **Stato: Fase 4 — «Lettore e giochi web» completata.** Lettore EPUB/PDF/TXT con segnalibri, evidenziazioni e ripresa (`/leggi/:slug`), giochi e app web in iframe sandbox (`/gioca/:slug`), installazione come PWA. Le fasi 1–3 (catalogo, account, community) sono attive: vedi tabella qui sotto.
+> **Stato: Fase 5 — «Moderazione AI» completata.** Filtro con regole (spam, insulti, link sospetti) su progetti e commenti: rischio basso → approvato da solo, medio → in coda, alto → nascosto. L'AI nasconde e propone, non cancella mai; l'admin conferma da `/admin` con riassunti e revisione dei commenti. Le fasi 1–4 (catalogo, account, community, lettore/giochi/PWA) sono attive.
 
 ## Fasi del progetto
 
@@ -12,7 +12,7 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 | 2 | Account e pubblicazione: registrazione/login, profili, caricamento file, approvazione da `/admin` | ✅ |
 | 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ✅ |
 | 4 | Lettore EPUB/PDF, giochi web in iframe sandbox, PWA | ✅ |
-| 5 | Moderazione AI e pannello admin (il pannello manuale esiste già) | ⏳ |
+| 5 | Moderazione AI e pannello admin (il pannello manuale esiste già) | ✅ |
 | 6 | Extra: «Per te», statistiche, notifiche, scansione ClamAV | ⏳ |
 
 ## Requisiti
@@ -81,6 +81,15 @@ La stringa Atlas resta solo nel processo Node: non usare `VITE_MONGODB_URI` e no
 - **Demo senza setup**: senza chiavi configurate, «Leggi online» apre `public/esempi/libro-demo.pdf` e «Gioca» apre `public/esempi/gioco-demo.html` (un mini-gioco di reazione), così si provano lettore e sandbox anche in modalità demo.
 - **PWA**: il sito si installa come app (manifest + service worker in `public/`). Le pagine visitate restano apribili offline; l'API e i dati non vengono mai messi in cache. Il service worker si registra solo nella build di produzione (`npm run build && npm run preview`).
 - I font standard di PDF.js (Helvetica e soci) sono copiati in `public/pdfjs/standard_fonts/`: anche i libri girano senza collegamenti esterni.
+
+### Moderazione AI (Fase 5)
+
+- Il filtro vive in **`src/lib/moderazione.js`**: un classificatore a regole (gratuito, senza servizi esterni), importato sia dall'API Node sia dal browser — una sola lista di regole per tutto il sito.
+- Pubblicazione: **basso** → approvato subito; **medio** → «in attesa» in coda; **alto** → nascosto. Il punteggio e i motivi restano sul progetto (`punteggio_ai`, `motivo_ai`) e in `moderation_queue`.
+- Commenti: rischio **alto** → nascosto subito (non conta nel contatore), medio → visibile ma in coda; entrambi revisionabili dalla scheda «Commenti» di `/admin`.
+- L'AI **non cancella e non banna**: nasconde e propone; l'admin riapre, approva o elimina con un click.
+- **Segnalazioni**: raggruppate per contenuto, ordinate per gravità e riassunte in una riga con le parole chiave; «Risolvi tutte» chiude il gruppo.
+- Il modello linguistico «per i casi dubbi» delle specifiche resta un'aggiunta futura in blocco; per i file, la scansione **ClamAV** è prevista nella Fase 6.
 
 ## Archivio file: Supabase Storage oggi, Cloudflare R2 domani
 

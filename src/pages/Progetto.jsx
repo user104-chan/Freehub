@@ -363,6 +363,23 @@ function PaginaProgetto({ progetto }) {
         voto: èLibro && !parentId ? voto || null : null,
         idUtente: utente.id,
       })
+
+      // Il filtro AI può nascondere subito il commento (rischio alto): non
+      // compare nella lista, sarà un moderatore a decidere da /admin.
+      if (nuovo.nascosto) {
+        setAvviso(
+          'Il filtro AI ha nascosto il tuo commento per un controllo: un moderatore lo esaminerà a breve.',
+        )
+        if (parentId) {
+          setRispostaA(null)
+          setTestoRisposta('')
+        } else {
+          setTestoCommento('')
+          setVoto(0)
+        }
+        return
+      }
+
       setCommenti((lista) =>
         parentId
           ? lista.map((c) =>

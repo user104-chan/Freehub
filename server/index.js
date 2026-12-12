@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import express from 'express'
 import { MongoClient, ServerApiVersion } from 'mongodb'
 import { createClient } from '@supabase/supabase-js'
+import { valutaContenuto } from '../src/lib/moderazione.js'
 
 const app = express()
 const porta = Number(process.env.PORT ?? 3001)
@@ -189,6 +190,16 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
 
   const db = database()
   const slug = await slugDisponibile(db.collection('projects'), titolo)
+
+  // Moderatore AI (Fase 5): basso → approvato, medio → in attesa, alto → nascosto.
+  // L'AI nasconde e propone: l'admin conferma o riapre con un click da /admin.
+  const giudizio = valutaContenuto({
+    titolo,
+    descrizione: corpo.descrizione,
+    tag: corpo.tag,
+  })
+  const statoAi = { basso: 'approvato', medio: 'in_attesa', alto: 'nascosto' }[giudizio.rischio]
+
   const progetto = {
     id: randomUUID(),
     ...Object.fromEntries([
@@ -198,16 +209,38 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
     ].filter((chiave) => corpo[chiave] !== undefined).map((chiave) => [chiave, corpo[chiave]])),
     slug,
     autore_id: req.account.id,
-    stato: 'in_attesa',
+    stato: statoAi,
     in_evidenza: false,
     like_count: 0,
     download_count: 0,
     commenti_count: 0,
+    punteggio_ai: giudizio.punteggio,
+    motivo_ai: giudizio.motivi.join('; ') || null,
     creato_il: new Date(),
     aggiornato_il: new Date(),
   }
   await db.collection('projects').insertOne(progetto)
-  res.status(201).json({ id: progetto.id, slug: progetto.slug })
+
+  // I casi con dubbi finiscono in coda, pronti per una persona
+  if (giudizio.rischio !== 'basso') {
+    await db.collection('moderation_queue').insertOne({
+      id: randomUUID(),
+      target_tipo: 'progetto',
+      target_id: progetto.id,
+      punteggio_ai: giudizio.punteggio,
+      motivo_ai: progetto.motivo_ai,
+      stato: statoAi === 'nascosto' ? 'in_attesa' : 'in_attesa',
+      creato_il: new Date(),
+    })
+  }
+
+  res.status(201).json({
+    id: progetto.id,
+    slug: progetto.slug,
+    stato: statoAi,
+    rischio: giudizio.rischio,
+    motivo: progetto.motivo_ai,
+  })
 }))
 
 app.get('/api/moderation/projects', routeModeratore(async (_req, res) => {
@@ -223,11 +256,69 @@ app.patch('/api/moderation/projects/:id/status', routeModeratore(async (req, res
   if (!idValido(req.params.id) || !['approvato', 'nascosto'].includes(stato)) {
     throw erroreHttp(400, 'Stato o progetto non valido.')
   }
-  const risultato = await database().collection('projects').updateOne(
+  const db = database()
+  const risultato = await db.collection('projects').updateOne(
     { id: req.params.id },
     { $set: { stato, aggiornato_il: new Date() } },
   )
   if (!risultato.matchedCount) throw erroreHttp(404, 'Progetto non trovato.')
+
+  // L'admin ha deciso: le proposte dell'AI su questo progetto sono chiuse
+  await db.collection('moderation_queue').updateMany(
+    { target_tipo: 'progetto', target_id: req.params.id, stato: 'in_attesa' },
+    { $set: { stato: 'chiusa' } },
+  )
+  res.json({ ok: true })
+}))
+
+// Commenti nascosti (dall'AI o da un moderatore), in attesa di revisione
+app.get('/api/moderation/comments', routeModeratore(async (_req, res) => {
+  const db = database()
+  const righe = await db.collection('comments')
+    .find({ nascosto: true })
+    .sort({ creato_il: -1 })
+    .limit(100)
+    .toArray()
+  const pulite = righe.map(proiezione)
+
+  // Aggiungo il titolo del progetto a ogni commento, per la tabella admin
+  const idProgetti = [...new Set(pulite.map((c) => c.project_id))]
+  const titoli = new Map()
+  if (idProgetti.length > 0) {
+    const progetti = await db.collection('projects')
+      .find({ id: { $in: idProgetti } }, { projection: { id: 1, titolo: 1, slug: 1 } })
+      .toArray()
+    for (const p of progetti) titoli.set(p.id, p)
+  }
+  const conTitoli = pulite.map((c) => ({
+    ...c,
+    progetto_titolo: titoli.get(c.project_id)?.titolo ?? '(progetto eliminato)',
+    progetto_slug: titoli.get(c.project_id)?.slug ?? null,
+  }))
+  res.json(await conAutori(conTitoli))
+}))
+
+// Riapre o nasconde un commento (revisione umana del lavoro dell'AI)
+app.patch('/api/moderation/comments/:id', routeModeratore(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Commento non valido.')
+  const { nascosto } = req.body ?? {}
+  if (typeof nascosto !== 'boolean') throw erroreHttp(400, 'Valore «nascosto» non valido.')
+
+  const db = database()
+  const commento = await db.collection('comments').findOne({ id: req.params.id })
+  if (!commento) throw erroreHttp(404, 'Commento non trovato.')
+  if (commento.nascosto === nascosto) return res.json({ ok: true })
+
+  await db.collection('comments')
+    .updateOne({ id: commento.id }, { $set: { nascosto } })
+  await db.collection('projects').updateOne(
+    { id: commento.project_id },
+    { $inc: { commenti_count: nascosto ? -1 : 1 } },
+  )
+  await db.collection('moderation_queue').updateMany(
+    { target_tipo: 'commento', target_id: commento.id, stato: 'in_attesa' },
+    { $set: { stato: 'chiusa' } },
+  )
   res.json({ ok: true })
 }))
 
@@ -241,10 +332,19 @@ app.delete('/api/projects/:id', routeProtetta(async (req, res) => {
   }
 
   const db = database()
+  // Gli id dei commenti servono per pulire anche le loro voci nella coda AI
+  const idCommenti = await db.collection('comments')
+    .distinct('id', { project_id: progetto.id })
   await progetti.deleteOne({ id: progetto.id })
   await db.collection('comments').deleteMany({ project_id: progetto.id })
   await db.collection('likes').deleteMany({ project_id: progetto.id })
   await db.collection('reading').deleteMany({ project_id: progetto.id })
+  await db.collection('moderation_queue').deleteMany({
+    $or: [
+      { target_id: progetto.id },
+      { target_tipo: 'commento', target_id: { $in: idCommenti } },
+    ],
+  })
   res.json({ ok: true })
 }))
 
@@ -392,13 +492,35 @@ app.post('/api/projects/:id/comments', routeProtetta(async (req, res) => {
     testo,
     parent_id: padreValido ? parent_id : null,
     voto,
+    // Moderatore AI (Fase 5): il commento grave viene nascosto subito e
+    // proposto in coda; non viene mai cancellato dall'AI.
     nascosto: false,
     creato_il: new Date(),
   }
+  const giudizio = valutaContenuto({ testo })
+  if (giudizio.rischio === 'alto') commento.nascosto = true
+
   ultimoCommentoPerUtente.set(req.account.id, Date.now())
   await db.collection('comments').insertOne(commento)
-  await db.collection('projects')
-    .updateOne({ id: progetto.id }, { $inc: { commenti_count: 1 } })
+
+  // Il contatore segue la visibilità: nascosto non si conta (come su Supabase)
+  if (!commento.nascosto) {
+    await db.collection('projects')
+      .updateOne({ id: progetto.id }, { $inc: { commenti_count: 1 } })
+  }
+
+  // I casi con dubbi (medio e alto) finiscono in coda per una persona
+  if (giudizio.rischio !== 'basso') {
+    await db.collection('moderation_queue').insertOne({
+      id: randomUUID(),
+      target_tipo: 'commento',
+      target_id: commento.id,
+      punteggio_ai: giudizio.punteggio,
+      motivo_ai: giudizio.motivi.join('; ') || null,
+      stato: 'in_attesa',
+      creato_il: new Date(),
+    })
+  }
 
   const [conAutore] = await conAutori([proiezione(commento)])
   res.status(201).json(conAutore)

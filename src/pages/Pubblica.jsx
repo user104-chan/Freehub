@@ -157,7 +157,7 @@ export default function Pubblica() {
       setStato('Carico il file del progetto…')
       const percorsoFile = await storage.caricaFile(file)
 
-      // 4) Crea il progetto: nasce «in attesa» di approvazione
+      // 4) Crea il progetto: il filtro AI decide il primo stato (Fase 5)
       setStato('Creo il progetto…')
       const creato = await db.pubblicaProgetto(
         {
@@ -216,8 +216,9 @@ export default function Pubblica() {
       <header>
         <h1 className="text-2xl font-bold">Pubblica un progetto</h1>
         <p className="text-sm text-muted-foreground">
-          Una pagina sola: file, titolo, tipo, descrizione e tag. Il progetto nasce «in attesa» e
-          un moderatore lo approva.
+          Una pagina sola: file, titolo, tipo, descrizione e tag. Il filtro AI dà un primo
+          giudizio: se non trova nulla il progetto è subito online, altrimenti lo revisiona un
+          moderatore.
         </p>
       </header>
 
@@ -499,10 +500,10 @@ export default function Pubblica() {
           )}
           <div className="flex items-center gap-3">
             <Bottone tipo="submit" dimensione="lg" disabled={staInviando}>
-              <Send /> {staInviando ? 'Pubblico…' : 'Pubblica (in attesa di approvazione)'}
+              <Send /> {staInviando ? 'Pubblico…' : 'Pubblica'}
             </Bottone>
             <p className="text-xs text-muted-foreground">
-              L'AI o un moderatore approveranno il progetto prima che compaia nel catalogo.
+              Il filtro AI dà un primo giudizio: se non trova nulla il progetto è subito online, altrimenti lo revisiona un moderatore.
             </p>
           </div>
         </form>
