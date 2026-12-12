@@ -5,7 +5,8 @@
  * Due modalità, UNA STESSA API per le pagine:
  *  - 'demo'     : nessuna chiave configurata → dati di esempio in memoria
  *                 (perfetto per provare il catalogo senza setup);
- *  - 'supabase' : chiavi in .env → database vero (Postgres + regole RLS).
+ *  - 'mongodb'  : API Node server-side → dati applicativi in MongoDB Atlas.
+ *  - 'supabase' : modalità precedente con dati applicativi in Postgres.
  *
  * Tutte le funzioni sono asincrone e restituiscono la stessa forma di dati
  * nelle due modalità, così le pagine non sanno in quale modalità si trova il sito.
@@ -17,6 +18,30 @@ import { supabase, modalitaDati as MODALITA } from '@/lib/supabase'
 
 export const modalitaDati = MODALITA
 const DEMO = MODALITA === 'demo'
+const MONGODB = MODALITA === 'mongodb'
+const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? ''
+
+async function richiestaMongo(percorso, opzioni = {}) {
+  const intestazioni = { Accept: 'application/json' }
+  if (opzioni.body !== undefined) intestazioni['Content-Type'] = 'application/json'
+
+  if (supabase) {
+    const { data, error } = await supabase.auth.getSession()
+    if (error) throw new Error(messaggioErrore(error))
+    if (data.session?.access_token) {
+      intestazioni.Authorization = `Bearer ${data.session.access_token}`
+    }
+  }
+
+  const risposta = await fetch(`${API_BASE_URL}/api${percorso}`, {
+    ...opzioni,
+    headers: intestazioni,
+    body: opzioni.body === undefined ? undefined : JSON.stringify(opzioni.body),
+  })
+  const dati = await risposta.json()
+  if (!risposta.ok) throw new Error(dati.error ?? `Errore API (${risposta.status}).`)
+  return dati
+}
 
 /* ════════════════════════════════════════════════════════════════════
    AIUTANTI COMUNI (identici nelle due modalità)
@@ -165,7 +190,7 @@ function demoCommentiConAutore(commenti) {
   }))
 }
 
-const RICHIEDE_SUPABASE = 'Questa funzione richiede Supabase: aggiungi le chiavi in .env (vedi README, Fase 2).'
+const RICHIEDE_SUPABASE = 'Questa funzione richiede un account configurato: completa .env (vedi README).'
 
 /* ════════════════════════════════════════════════════════════════════
    API PUBBLICA — una funzione per pagina, modalità decisa qui dentro
@@ -176,6 +201,10 @@ export async function elencoProgetti(filtri = {}) {
   if (DEMO) {
     await attendi()
     return filtraEOrdina(demoApprovati(), filtri)
+  }
+  if (MONGODB) {
+    const righe = await richiestaMongo('/projects')
+    return filtraEOrdina(righe.map(elaboraProgetto), filtri)
   }
   const { data, error } = await supabase
     .from('projects')
@@ -243,6 +272,14 @@ export async function progettoPerSlug(slug) {
     const commenti = demoCommentiConAutore(commentiEsempio[slug] ?? [])
     return { ...p, autore: autoriEsempio.find((a) => a.id === p.autore_id) ?? null, commenti }
   }
+  if (MONGODB) {
+    const progetto = await richiestaMongo(`/projects/slug/${encodeURIComponent(slug)}`)
+    if (!progetto) return null
+    return {
+      ...elaboraProgetto(progetto),
+      commenti: alberoCommenti(progetto.commenti ?? []),
+    }
+  }
   const { data: p, error } = await supabase
     .from('projects')
     .select('*, autore:profiles(*)')
@@ -291,6 +328,14 @@ export async function autorePerUsername(username) {
       progetti: demoApprovati().filter((p) => p.autore_id === autore.id),
     }
   }
+  if (MONGODB) {
+    const risultato = await richiestaMongo(`/authors/${encodeURIComponent(username)}`)
+    if (!risultato) return null
+    return {
+      persona: personaDaProfilo(risultato.persona),
+      progetti: (risultato.progetti ?? []).map(elaboraProgetto),
+    }
+  }
   const { data: profilo, error } = await supabase
     .from('profiles')
     .select('*')
@@ -311,6 +356,7 @@ export async function autorePerUsername(username) {
 /** Aggiorna il proprio profilo (nome, username, bio). */
 export async function aggiornaProfilo(id, campi) {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (!supabase) throw new Error(RICHIEDE_SUPABASE)
   const { error } = await supabase.from('profiles').update(campi).eq('id', id)
   if (error) throw new Error(messaggioErrore(error))
 }
@@ -322,6 +368,7 @@ export async function aggiornaProfilo(id, campi) {
  */
 export async function pubblicaProgetto(dati, idUtente) {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) return richiestaMongo('/projects', { method: 'POST', body: dati })
 
   // Slug unico: dal titolo; se occupato si aggiunge -2, -3, …
   const base = slugDaTitolo(dati.titolo)
@@ -344,6 +391,10 @@ export async function pubblicaProgetto(dati, idUtente) {
 /** Coda di moderazione: progetti «in_attesa» e «nascosto» (solo moderatori). */
 export async function elencoModerazione() {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    const righe = await richiestaMongo('/moderation/projects')
+    return righe.map(elaboraProgetto)
+  }
   const { data, error } = await supabase
     .from('projects')
     .select('*, autore:profiles(*)')
@@ -356,6 +407,13 @@ export async function elencoModerazione() {
 /** Approva o nasconde un progetto (solo moderatori: lo protegge un trigger). */
 export async function cambiaStatoProgetto(id, stato) {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    await richiestaMongo(`/moderation/projects/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: { stato },
+    })
+    return
+  }
   const { error } = await supabase.from('projects').update({ stato }).eq('id', id)
   if (error) throw new Error(messaggioErrore(error))
 }
@@ -363,8 +421,12 @@ export async function cambiaStatoProgetto(id, stato) {
 /** Elimina un progetto e i suoi file dall'archivio. */
 export async function eliminaProgetto(progetto) {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
-  const { error } = await supabase.from('projects').delete().eq('id', progetto.id)
-  if (error) throw new Error(messaggioErrore(error))
+  if (MONGODB) {
+    await richiestaMongo(`/projects/${encodeURIComponent(progetto.id)}`, { method: 'DELETE' })
+  } else {
+    const { error } = await supabase.from('projects').delete().eq('id', progetto.id)
+    if (error) throw new Error(messaggioErrore(error))
+  }
   // Il database è già pulito: i file si possono rimuovere anche dopo
   const percorsi = [progetto.cover_path, ...(progetto.immagini ?? []), progetto.file_path].filter(Boolean)
   for (const percorso of percorsi) {
@@ -380,6 +442,10 @@ export async function eliminaProgetto(progetto) {
 /** Pulsante «Segnala»: registra una segnalazione (la gestione: Fase 5). */
 export async function inviaSegnalazione({ target_id, motivo, idUtente }) {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    await richiestaMongo('/reports', { method: 'POST', body: { target_id, motivo } })
+    return
+  }
   const { error } = await supabase
     .from('reports')
     .insert({ target_tipo: 'progetto', target_id, motivo, user_id: idUtente })
@@ -389,6 +455,7 @@ export async function inviaSegnalazione({ target_id, motivo, idUtente }) {
 /** Elenco delle segnalazioni aperte (solo moderatori e admin). */
 export async function elencoSegnalazioni() {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) return richiestaMongo('/moderation/reports')
   const { data, error } = await supabase
     .from('reports')
     .select('*')
@@ -401,6 +468,10 @@ export async function elencoSegnalazioni() {
 /** Segna una segnalazione come risolta. */
 export async function risolviSegnalazione(id) {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    await richiestaMongo(`/moderation/reports/${encodeURIComponent(id)}/resolve`, { method: 'PATCH' })
+    return
+  }
   const { error } = await supabase.from('reports').update({ stato: 'risolta' }).eq('id', id)
   if (error) throw new Error(messaggioErrore(error))
 }
@@ -408,6 +479,10 @@ export async function risolviSegnalazione(id) {
 /** Conta un download (funzione SQL sicura, chiamabile anche senza account). */
 export async function incrementaDownload(id) {
   if (DEMO) return
+  if (MONGODB) {
+    await richiestaMongo(`/projects/${encodeURIComponent(id)}/download`, { method: 'POST' })
+    return
+  }
   const { error } = await supabase.rpc('incrementa_download', { p_id: id })
   if (error) throw new Error(messaggioErrore(error))
 }

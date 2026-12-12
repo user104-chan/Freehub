@@ -14,4 +14,9 @@ export default defineConfig({
       '@': path.resolve(cartellaCorrente, './src'),
     },
   },
+  server: {
+    proxy: {
+      '/api': 'http://127.0.0.1:3001',
+    },
+  },
 })

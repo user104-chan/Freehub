@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { supabase } from '@/lib/supabase'
+import { modalitaDati, supabase } from '@/lib/supabase'
 
 // Contesto di autenticazione: dice a tutta l'app chi è l'utente corrente.
 // («children» è la prop standard di React per il contenuto JSX.)
@@ -54,7 +54,7 @@ export function FornitoreAuth({ children }) {
     ruolo: profilo?.ruolo ?? 'utente',
     èModeratore: ['moderatore', 'admin'].includes(profilo?.ruolo),
     èAdmin: profilo?.ruolo === 'admin',
-    modalitaDati: supabase ? 'supabase' : 'demo',
+    modalitaDati,
     aggiornaProfiloLocale(campi) {
       setProfilo((p) => (p ? { ...p, ...campi } : p))
     },

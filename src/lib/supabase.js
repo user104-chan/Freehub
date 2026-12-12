@@ -10,5 +10,10 @@ const CHIAVE_ANON = ambiente.VITE_SUPABASE_ANON_KEY
 
 export const supabase = URL_SUPABASE && CHIAVE_ANON ? createClient(URL_SUPABASE, CHIAVE_ANON) : null
 
-// 'demo' (dati di esempio) oppure 'supabase' (database vero)
-export const modalitaDati = supabase ? 'supabase' : 'demo'
+// Supabase continua a gestire accesso e profili; i dati applicativi possono
+// vivere su MongoDB tramite l'API server-side.
+export const modalitaDati = ambiente.VITE_DATA_BACKEND === 'mongodb'
+  ? 'mongodb'
+  : supabase
+    ? 'supabase'
+    : 'demo'

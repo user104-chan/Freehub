@@ -229,9 +229,9 @@ create or replace function public.progetti_tendenza(limite int default 10)
 returns setof public.projects
 language sql stable security definer set search_path = public as
 $$
-  select * from public.projects
-  where stato = 'approvato'
-  order by public.punteggio_tendenza(public.projects) desc
+  select p.* from public.projects as p
+  where p.stato = 'approvato'
+  order by public.punteggio_tendenza(p) desc
   limit limite
 $$;
 
