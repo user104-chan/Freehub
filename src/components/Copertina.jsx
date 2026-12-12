@@ -21,22 +21,26 @@ export function gradientePerSlug(testo) {
 const ICONA_TIPO = { gioco: Gamepad2, app: Smartphone, libro: BookOpen }
 
 /**
- * Copertina di un progetto: gradiente + icona del tipo + titolo.
- * In Fase 2, se il progetto ha una copertina caricata, qui la mostreremo
- * (via src/lib/storage.js); per ora le copertine sono generate.
+ * Copertina di un progetto.
+ * Se esiste un'immagine caricata (`url`, dal percorso nel database),
+ * la mostra; altrimenti disegna la copertina generata con gradiente+icona.
  */
-export default function Copertina({ progetto, className, mostraTitolo = true }) {
+export default function Copertina({ progetto, className, mostraTitolo = true, url }) {
   const Icona = ICONA_TIPO[progetto.tipo] ?? Smartphone
   return (
     <div
-      aria-hidden="true"
+      aria-hidden={url ? undefined : 'true'}
       className={cn(
         'relative flex items-center justify-center overflow-hidden bg-gradient-to-br text-white',
         gradientePerSlug(progetto.slug),
         className,
       )}
     >
-      <Icona className="size-10 opacity-90" />
+      {url ? (
+        <img src={url} alt="" className="absolute inset-0 size-full object-cover" />
+      ) : (
+        <Icona className="size-10 opacity-90" />
+      )}
       {mostraTitolo && (
         <span className="absolute inset-x-2 bottom-2 line-clamp-1 text-xs font-semibold opacity-90">
           {progetto.titolo}

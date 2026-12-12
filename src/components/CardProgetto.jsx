@@ -4,6 +4,7 @@ import { Card, CardContenuto, CardTitolo } from '@/components/ui/card'
 import { BadgeTipo } from '@/components/ui/badge'
 import Copertina from '@/components/Copertina'
 import Avatar from '@/components/Avatar'
+import { urlPubblico } from '@/lib/storage'
 import { cn, formattaNumero } from '@/lib/utils'
 
 /**
@@ -20,7 +21,12 @@ export default function CardProgetto({ progetto, className }) {
     >
       <Card className="h-full overflow-hidden transition-all group-hover:border-primary/50 group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring">
         <div className="relative">
-          <Copertina progetto={progetto} mostraTitolo={false} className="aspect-[4/3] w-full" />
+          <Copertina
+            progetto={progetto}
+            mostraTitolo={false}
+            url={urlPubblico(progetto.cover_path)}
+            className="aspect-[4/3] w-full"
+          />
           <BadgeTipo tipo={progetto.tipo} className="absolute left-2 top-2 shadow" />
           {/* Pulsante che appare al passaggio del mouse (solo con il puntatore) */}
           <div className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100 md:flex">

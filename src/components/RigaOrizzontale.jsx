@@ -2,7 +2,7 @@
  * Riga orizzontale scorrevole di card (Di tendenza, Novità, …).
  * Su telefono si scorre col dito, su computer con la rotella/trascinamento.
  */
-export default function RigaOrizzontale({ titolo, icona: Icona, descrizione, figli }) {
+export default function RigaOrizzontale({ titolo, icona: Icona, descrizione, children }) {
   return (
     <section className="space-y-3">
       <div>
@@ -13,7 +13,7 @@ export default function RigaOrizzontale({ titolo, icona: Icona, descrizione, fig
         {descrizione && <p className="mt-0.5 text-sm text-muted-foreground">{descrizione}</p>}
       </div>
       <div className="no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-1">
-        {figli}
+        {children}
       </div>
     </section>
   )

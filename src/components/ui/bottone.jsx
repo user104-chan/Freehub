@@ -30,15 +30,17 @@ const variantiBottone = cva(
 
 /**
  * Bottone base del sito.
- * Con `comeFiglio` rende direttamente l'elemento figlio (utile con <Link>):
- * così un link assomiglia a un bottone ma resta un vero link accessibile.
+ * - `tipo`: 'button' (predefinito) o 'submit' dentro un form;
+ * - con `comeFiglio` rende direttamente l'elemento figlio (utile con <Link>):
+ *   così un link assomiglia a un bottone ma resta un vero link accessibile.
  */
 const Bottone = React.forwardRef(
-  ({ className, variante, dimensione, comeFiglio = false, ...props }, rif) => {
+  ({ className, variante, dimensione, comeFiglio = false, tipo, ...props }, rif) => {
     const Componente = comeFiglio ? Slot : 'button'
     return (
       <Componente
         className={cn(variantiBottone({ variante, dimensione, className }))}
+        type={comeFiglio ? undefined : (tipo ?? 'button')}
         ref={rif}
         {...props}
       />

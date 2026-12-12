@@ -2,23 +2,23 @@
 
 Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li installano (o li leggono nel browser) e interagiscono con like, commenti e «Segui». Gratis e open source.
 
-> **Stato: Fase 1 — «Catalogo» completata.** Il sito funziona con dati di esempio (16 progetti); account, pubblicazione dei file e community arrivano nelle fasi successive.
+> **Stato: Fase 2 — «Account e pubblicazione» completata.** Il catalogo funziona anche senza configurazione (modalità demo); con Supabase configurato arrivano registrazione, profili, pubblicazione dei file con stato «in attesa» e approvazione da `/admin`.
 
 ## Fasi del progetto
 
 | Fase | Cosa contiene | Stato |
 | --- | --- | --- |
-| 1 | Catalogo: Home, Esplora, Giochi/App/Libri, pagina progetto (dati di esempio) | ✅ completata |
-| 2 | Account e pubblicazione: Supabase Auth, caricamento file su Cloudflare R2, stato «in attesa», admin | ⏳ prossima |
-| 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ⏳ |
+| 1 | Catalogo: Home, Esplora, Giochi/App/Libri, pagina progetto (dati di esempio) | ✅ |
+| 2 | Account e pubblicazione: registrazione/login, profili, caricamento file, approvazione da `/admin` | ✅ |
+| 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ⏳ prossima |
 | 4 | Lettore EPUB/PDF, giochi web in iframe sandbox, PWA | ⏳ |
-| 5 | Moderazione AI e pannello admin | ⏳ |
+| 5 | Moderazione AI e pannello admin (il pannello manuale esiste già) | ⏳ |
 | 6 | Extra: «Per te», statistiche, notifiche, scansione ClamAV | ⏳ |
 
 ## Requisiti
 
 - **Node.js 18 o successivo** (consigliata la versione LTS) e **npm**
-- Dalla Fase 2: account gratuiti su [Supabase](https://supabase.com) e [Cloudflare](https://www.cloudflare.com)
+- Un progetto gratuito su [Supabase](https://supabase.com) per account e pubblicazione (il catalogo in modalità demo funziona anche senza)
 
 ## Avvio rapido
 
@@ -28,7 +28,7 @@ npm install
 npm run dev
 ```
 
-Apri **http://localhost:5173** nel browser.
+Apri **http://localhost:5173** nel browser. Senza configurazione il sito gira in **modalità demo** con i 16 progetti di esempio.
 
 Altri comandi:
 
@@ -37,78 +37,104 @@ npm run build     # crea la versione di produzione nella cartella dist/
 npm run preview   # prova la build di produzione in locale
 ```
 
-In Fase 1 non serve configurare nulla: non ci sono chiavi né database. Il file `.env.example` è già pronto per le fasi successive.
+## Configurare Supabase (per account e pubblicazione)
+
+1. **Crea il progetto** su supabase.com (piano gratuito).
+2. **Esegui il database**: apri l'editor SQL di Supabase (SQL Editor → New query), incolla **tutto** il file [`schema.sql`](schema.sql) di questa cartella e premi Run. Crea tabelle, regole di sicurezza (RLS), trigger dei contatori, la funzione di tendenza e il bucket dei file.
+3. **Copia le chiavi**: dashboard → Project Settings → API. Crea un file `.env` (partendo da `.env.example`) e riempi:
+   ```
+   VITE_SUPABASE_URL=https://TUO-PROGETTO.supabase.co
+   VITE_SUPABASE_ANON_KEY=la-tua-chiave-anon
+   ```
+4. **Riavvia** il server (`npm run dev`).
+5. **Registrati** dal sito (`Accedi → Registrati`). Se Supabase chiede la conferma via email, troverai il messaggio in casella; per provare subito puoi disattivarla in Authentication → Providers → Email → «Confirm email».
+6. **Diventa admin** (una volta sola): nel SQL Editor, sostituisci il tuo username ed esegui:
+   ```sql
+   update public.profiles set ruolo = 'admin' where username = 'tuo-username';
+   ```
+   Poi apri `/admin` per approvare i progetti in attesa.
+
+### Come funziona la pubblicazione
+
+- La pagina **Pubblica** ha i 5 campi principali (file, titolo, tipo, descrizione Markdown, tag) più autore/lingua per i libri e versione/licenza facoltative, con anteprima della card in tempo reale.
+- Le immagini vengono **compresse in WebP nel browser** (max 2 MB); il file principale non supera **100 MB** (limiti centralizzati in `src/lib/limiti.js`).
+- Ogni progetto nasce **«in attesa»**: l'autore lo vede con un banner giallo, il catalogo no. Un moderatore lo approva (o lo nasconde/elimina) da **/admin**.
+- I file vivono nel bucket **freehub**: ogni utente può scrivere solo nella propria cartella (regole sul bucket dentro `schema.sql`).
+
+## Archivio file: Supabase Storage oggi, Cloudflare R2 domani
+
+- **Predefinito (`VITE_ARCHIVIO=supabase`)**: bucket pubblico «freehub» su Supabase Storage — subito funzionante, zero configurazioni extra.
+- **Cloudflare R2 (`VITE_ARCHIVIO=r2`)**, come da specifiche: caricamenti e download passano da **URL firmati** generati dalla funzione server `supabase/functions/r2-sign/index.ts` — le chiavi R2 non arrivano mai nel browser. Attivazione:
+  ```bash
+  brew install supabase/tap/supabase
+  supabase login
+  supabase link --project-ref IL-TUO-PROJECT-REF
+  supabase secrets set R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=freehub
+  supabase functions deploy r2-sign
+  ```
+  Poi in `.env`: `VITE_ARCHIVIO=r2`. L'archivio resta sostituibile con MinIO (S3 compatibile) cambiando solo le impostazioni.
 
 ## Struttura delle cartelle
 
 ```text
 FreeHub/
-├── index.html                  Pagina base (il tema scuro è applicato subito)
-├── public/
-│   ├── favicon.svg
-│   └── _redirects              Necessario a Cloudflare Pages per le rotte
+├── schema.sql                  TUTTO il SQL: tabelle, RLS, trigger, funzioni, bucket
+├── supabase/functions/r2-sign  Edge Function: URL firmati R2 (chiavi solo sul server)
+├── index.html                  Pagina base (tema scuro applicato subito)
+├── public/                     favicon.svg · _redirects (per Cloudflare Pages)
 ├── src/
 │   ├── main.jsx                Avvio di React e del router
 │   ├── App.jsx                 Tabella delle rotte
-│   ├── index.css               Variabili colore (tema scuro e chiaro) e stili globali
+│   ├── index.css               Variabili colore (temi) e stili globali
+│   ├── context/
+│   │   └── AuthContext.jsx     Sessione, profilo e ruolo dell'utente corrente
 │   ├── data/
-│   │   └── progetti-esempio.js 16 progetti, 6 autori e commenti di esempio (Fase 1)
+│   │   └── progetti-esempio.js 16 progetti di esempio (modalità demo)
 │   ├── lib/                    ★ I livelli separati dal resto del sito
-│   │   ├── db.js               UNICO accesso ai dati (in Fase 2 parlerà con Supabase)
-│   │   ├── storage.js          Accesso ai file (si attiverà in Fase 2 con Cloudflare R2)
-│   │   ├── trending.js         Formula del punteggio «Di tendenza», commentata
+│   │   ├── supabase.js         Client Supabase (null in modalità demo)
+│   │   ├── db.js               UNICO accesso ai dati, due modalità stessa API
+│   │   ├── storage.js          UNICO accesso ai file (Storage o R2 via URL firmati)
+│   │   ├── trending.js         Formula «Di tendenza», commentata
 │   │   ├── markdown.js         Markdown → HTML sicuro con DOMPurify
-│   │   ├── limiti.js           Limiti di caricamento in UNICO file (100 MB, quote, WebP)
-│   │   ├── hooks.js            Tema chiaro/scuro e titolo della pagina
-│   │   └── utils.js            Formattazioni, unione classi CSS, piattaforma del visitatore
+│   │   ├── limiti.js           Limiti di caricamento in UNICO file
+│   │   ├── hooks.js            Tema chiaro/scuro e titolo pagina
+│   │   └── utils.js            Formattazioni, slug, avatar, piattaforma del visitatore
 │   ├── components/
-│   │   ├── layout/Layout.jsx   Header, barra di navigazione da telefono, footer
-│   │   ├── ui/                 Componenti in stile shadcn/ui su Radix: bottone, card…
-│   │   └── …                   Copertina, CardProgetto, righe orizzontali, banner, chips
-│   └── pages/                  Home, Esplora, ListaTipo, Progetto, InArrivo, NonTrovata
-├── .env.example                Modello delle variabili d'ambiente (serve dalla Fase 2)
+│   │   ├── layout/Layout.jsx   Header con account, nav da telefono, footer
+│   │   ├── ui/                 Componenti stile shadcn/ui su Radix
+│   │   └── …                   Copertina, CardProgetto, banner, chips…
+│   └── pages/                  Home, Esplora, ListaTipo, Progetto, Accedi, Pubblica,
+│                               Admin, Profilo, Impostazioni, InArrivo, NonTrovata
+├── .env.example                Modello delle variabili d'ambiente
 └── LICENSE                     Licenza MIT
 ```
 
 ## Il livello dati (vincolo «un solo livello»)
 
-Tutte le pagine prendono i dati **solo** da `src/lib/db.js`, con funzioni asincrone (`elencoProgetti()`, `progettoPerSlug()`, `diTendenza()`…). In Fase 1 quelle funzioni leggono `src/data/progetti-esempio.js`; in Fase 2 useranno Supabase **senza cambiare una riga nelle pagine**. Lo stesso piano vale per i file con `src/lib/storage.js`.
+Tutte le pagine passano da `src/lib/db.js` e per i file da `src/lib/storage.js`. Le funzioni hanno la **stessa firma** nelle due modalità: `demo` (dati di esempio, senza setup) e `supabase` (database vero con regole RLS). Le pagine non sanno in quale modalità si trova il sito.
 
-Il punteggio «Di tendenza» vive in `src/lib/trending.js`, commentato riga per riga:
+Il punteggio «Di tendenza» esiste in due forme identiche: in JavaScript in `src/lib/trending.js` e in SQL in `schema.sql` (funzione `punteggio_tendenza`):
 
 ```
 punteggio = (like*1 + commenti*2 + download*0.5) / (ore_dalla_pubblicazione + 2)^1.5
 ```
 
-## Configurazione per le prossime fasi
-
-### Supabase (Fase 2)
-
-1. Crea un progetto gratuito su supabase.com.
-2. In Fase 2 forniremo un unico file `schema.sql` da incollare nell'editor SQL (tabelle + regole di Row Level Security).
-3. Copia i valori in `.env` (partendo da `.env.example`): `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`. La chiave «anon» è pensata per il browser; i segreti veri restano nelle funzioni server.
-
-### Cloudflare R2 (Fase 2)
-
-1. Crea un bucket R2 gratuito.
-2. Caricamenti e download passeranno da **URL firmati** generati da una funzione server (Supabase Edge Function): le chiavi R2 non arrivano mai nel browser. In `.env` vanno solo nelle variabili **senza** prefisso `VITE_`.
-3. L'archivio è pensato per essere sostituibile con MinIO (S3 compatibile) cambiando solo le impostazioni.
-
-### Pubblicare su Cloudflare Pages
+## Pubblicare il sito su Cloudflare Pages
 
 1. `npm run build` produce la cartella `dist/`.
-2. Su Pages collega il repository e imposta: comando di build `npm run build`, cartella di output `dist`.
-3. Il file `public/_redirects` è già pronto per le rotte del sito.
+2. Su Pages collega il repository: comando di build `npm run build`, cartella `dist`.
+3. Il file `public/_redirects` è già pronto per le rotte; le variabili `.env` si impostano nelle Settings del progetto Pages.
 4. Un dominio personale si collega dopo, senza cambiare il codice.
 
 ## Scelte fatte (e perché, in una riga)
 
 - **Licenza MIT**: la più semplice tra le due proposte dalle specifiche.
-- **Copertine generate** con gradienti e icone: nessuna immagine esterna, tutto resta sul sito.
+- **Due modalità nel livello dati** (demo/supabase): provi tutto senza setup e passi al database vero aggiungendo solo le chiavi.
+- **Supabase Storage come archivio predefinito**: la via più semplice e gratuita per provare subito; il passaggio a Cloudflare R2 con URL firmati è già pronto (`VITE_ARCHIVIO=r2`).
+- **Copertine generate** con gradienti e icone quando l'utente non carica un'immagine: nessun file esterno, tutto resta sul sito.
+- **Colonna «nome» in più** su profiles: serve per il nome visualizzato nel profilo.
 - **Componenti shadcn/ui scritti a mano** su Radix: stesso stile ufficiale, senza wizard interattivi.
-- **Chips e schede** invece di menu a tendina complessi: più semplici, leggeri e accessibili.
-- **Date dei dati di esempio relative a oggi**: le tendenze restano credibili anche tra mesi.
-- **Piccolo ritardo simulato** nel livello dati: fa vedere gli stati di caricamento che si vedranno anche con il database vero.
+- **Piccolo ritardo simulato** nel livello dati demo: mostra gli stati di caricamento come con il database vero.
 
 ## Licenza
 

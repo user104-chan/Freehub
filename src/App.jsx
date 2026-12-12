@@ -5,6 +5,11 @@ import Home from '@/pages/Home'
 import Esplora from '@/pages/Esplora'
 import ListaTipo from '@/pages/ListaTipo'
 import Progetto from '@/pages/Progetto'
+import Accedi from '@/pages/Accedi'
+import Pubblica from '@/pages/Pubblica'
+import Admin from '@/pages/Admin'
+import Profilo from '@/pages/Profilo'
+import Impostazioni from '@/pages/Impostazioni'
 import InArrivo from '@/pages/InArrivo'
 import NonTrovata from '@/pages/NonTrovata'
 
@@ -32,27 +37,14 @@ export default function App() {
         <Route path="/libri" element={<ListaTipo tipo="libro" />} />
         <Route path="/p/:slug" element={<Progetto />} />
 
+        {/* Fase 2 — Account e pubblicazione */}
+        <Route path="/accedi" element={<Accedi />} />
+        <Route path="/pubblica" element={<Pubblica />} />
+        <Route path="/admin" element={<Admin />} />
+        <Route path="/u/:username" element={<Profilo />} />
+        <Route path="/impostazioni" element={<Impostazioni />} />
+
         {/* Fasi successive — per ora un biglietto «in arrivo» */}
-        <Route
-          path="/accedi"
-          element={
-            <InArrivo
-              titolo="Accedi o registrati"
-              fase={2}
-              testo="Registrazione con email e password, direttamente qui sul sito."
-            />
-          }
-        />
-        <Route
-          path="/pubblica"
-          element={
-            <InArrivo
-              titolo="Pubblica un progetto"
-              fase={2}
-              testo="Trascini il file, scrivi titolo e descrizione, e il progetto entra in coda di approvazione."
-            />
-          }
-        />
         <Route
           path="/preferiti"
           element={
@@ -70,36 +62,6 @@ export default function App() {
               titolo="La tua libreria"
               fase={4}
               testo="I libri salvati, quello che stai leggendo e quelli finiti."
-            />
-          }
-        />
-        <Route
-          path="/impostazioni"
-          element={
-            <InArrivo
-              titolo="Impostazioni"
-              fase={2}
-              testo="Profilo, bio e tema chiaro o scuro. (Nel frattempo: l'interruttore del tema è in alto a destra.)"
-            />
-          }
-        />
-        <Route
-          path="/admin"
-          element={
-            <InArrivo
-              titolo="Pannello di moderazione"
-              fase={5}
-              testo="Coda di approvazione, segnalazioni e moderazione con l'aiuto dell'AI."
-            />
-          }
-        />
-        <Route
-          path="/u/:username"
-          element={
-            <InArrivo
-              titolo="Profilo del creatore"
-              fase={2}
-              testo="Progetti pubblicati, seguaci e pulsante Segui."
             />
           }
         />

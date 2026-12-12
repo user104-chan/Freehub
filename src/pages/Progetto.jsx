@@ -14,7 +14,9 @@ import {
   X,
 } from 'lucide-react'
 import * as db from '@/lib/db'
+import * as storage from '@/lib/storage'
 import { markdownSicuro } from '@/lib/markdown'
+import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
 import { BadgeTipo } from '@/components/ui/badge'
@@ -162,11 +164,16 @@ export default function Progetto() {
   return <PaginaProgetto key={progetto.id} progetto={progetto} />
 }
 
-// Parte interattiva: qui vivono gli stati «demo» (like, Segui, avvisi)
+// Parte interattiva: qui vivono gli stati «demo» (like, Segui) e le azioni vere
 function PaginaProgetto({ progetto }) {
   const [seguito, setSeguito] = useState(false)
   const [miPiace, setMiPiace] = useState(false)
   const [avviso, setAvviso] = useState(null)
+  const [stoScaricando, setStoScaricando] = useState(false)
+  const [segnalaAperto, setSegnalaAperto] = useState(false)
+  const [motivoSegnalazione, setMotivoSegnalazione] = useState('')
+  const [stoSegnalando, setStoSegnalando] = useState(false)
+  const { utente, èModeratore, modalitaDati } = useAuth()
   const piattaformaUtente = rilevaPiattaforma()
 
   // L'avviso si chiude da solo dopo qualche secondo
@@ -175,6 +182,54 @@ function PaginaProgetto({ progetto }) {
     const t = setTimeout(() => setAvviso(null), 4500)
     return () => clearTimeout(t)
   }, [avviso])
+
+  const èAutore = utente?.id === progetto.autore_id
+
+  // Scarica il file dal bucket (con Supabase) o mostra il messaggio demo
+  async function scaricaFile() {
+    if (modalitaDati === 'demo') {
+      setAvviso(
+        'Demo della Fase 1: il download reale si attiva configurando Supabase (Fase 2, vedi README).',
+      )
+      return
+    }
+    try {
+      setStoScaricando(true)
+      await db.incrementaDownload(progetto.id)
+      const url = await storage.urlDownload(progetto.file_path)
+      if (!url) throw new Error('file non trovato')
+      const link = document.createElement('a')
+      link.href = url
+      link.download = progetto.file_nome ?? 'file'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } catch (e) {
+      setAvviso(`Download non riuscito: ${e.message}`)
+    } finally {
+      setStoScaricando(false)
+    }
+  }
+
+  // Invia la segnalazione al database (la gestione con l'AI: Fase 5)
+  async function inviaSegnalazione(evento) {
+    evento.preventDefault()
+    try {
+      setStoSegnalando(true)
+      await db.inviaSegnalazione({
+        target_id: progetto.id,
+        motivo: motivoSegnalazione.trim() || 'Segnalazione senza motivo indicato',
+        idUtente: utente.id,
+      })
+      setSegnalaAperto(false)
+      setMotivoSegnalazione('')
+      setAvviso('Segnalazione inviata: grazie. La moderazione la valuterà.')
+    } catch (e) {
+      setAvviso(`Segnalazione non inviata: ${e.message}`)
+    } finally {
+      setStoSegnalando(false)
+    }
+  }
 
   const piattaforme = progetto.piattaforme ?? []
   const piattaformaPreferita = piattaforme.includes(piattaformaUtente)
@@ -201,13 +256,10 @@ function PaginaProgetto({ progetto }) {
               key={formato}
               variante="contorno"
               dimensione="lg"
-              onClick={() =>
-                setAvviso(
-                  'Demo della Fase 1: i file veri si potranno scaricare dalla Fase 2 (pubblicazione).',
-                )
-              }
+              disabled={stoScaricando}
+              onClick={scaricaFile}
             >
-              <Download /> Scarica {formato.toUpperCase()}
+              <Download /> {stoScaricando ? 'Preparo…' : `Scarica ${formato.toUpperCase()}`}
             </Bottone>
           ))}
         </div>
@@ -216,18 +268,13 @@ function PaginaProgetto({ progetto }) {
     return (
       <div className="flex flex-wrap items-center gap-2">
         {piattaformaPreferita && (
-          <Bottone
-            dimensione="lg"
-            onClick={() =>
-              setAvviso(
-                'Demo della Fase 1: il download reale arriverà nella Fase 2, con i file su Cloudflare R2.',
-              )
-            }
-          >
+          <Bottone dimensione="lg" disabled={stoScaricando} onClick={scaricaFile}>
             <Download />
-            {piattaformaPreferita === 'web'
-              ? 'Installa'
-              : `Installa per ${ETICHETTA_PIATTAFORMA[piattaformaPreferita]}`}
+            {stoScaricando
+              ? 'Preparo…'
+              : piattaformaPreferita === 'web'
+                ? 'Installa'
+                : `Installa per ${ETICHETTA_PIATTAFORMA[piattaformaPreferita]}`}
           </Bottone>
         )}
         {altrePiattaforme.map((p) => (
@@ -235,11 +282,8 @@ function PaginaProgetto({ progetto }) {
             key={p}
             variante="contorno"
             dimensione="lg"
-            onClick={() =>
-              setAvviso(
-                'Demo della Fase 1: il download reale arriverà nella Fase 2, con i file su Cloudflare R2.',
-              )
-            }
+            disabled={stoScaricando}
+            onClick={scaricaFile}
           >
             <Download /> {ETICHETTA_PIATTAFORMA[p]}
           </Bottone>
@@ -255,12 +299,33 @@ function PaginaProgetto({ progetto }) {
     )
   }
 
+  // Banner di stato, visibile all'autore e ai moderatori per i progetti non approvati
+  const mostraBannerStato =
+    progetto.stato && progetto.stato !== 'approvato' && (èAutore || èModeratore)
+
   return (
     <div className="space-y-8">
+      {mostraBannerStato && (
+        <div
+          role="status"
+          className={cn(
+            'rounded-xl border px-4 py-3 text-sm',
+            progetto.stato === 'in_attesa'
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              : 'border-destructive/40 bg-destructive/10 text-destructive',
+          )}
+        >
+          {progetto.stato === 'in_attesa'
+            ? '⏳ In attesa di approvazione: visibile solo a te e ai moderatori, finché un moderatore non lo approva da /admin.'
+            : '👁 Questo progetto è nascosto dalla moderazione: visibile solo a te e ai moderatori.'}
+        </div>
+      )}
+
       {/* ── Testata: copertina, titolo, autore, statistiche, azioni ── */}
       <section className="grid gap-5 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start">
         <Copertina
           progetto={progetto}
+          url={storage.urlPubblico(progetto.cover_path)}
           className="aspect-[4/3] w-full rounded-2xl shadow-lg sm:aspect-square"
         />
         <div className="min-w-0 space-y-3">
@@ -324,23 +389,31 @@ function PaginaProgetto({ progetto }) {
       {/* ── Corpo: galleria, descrizione, commenti + colonna dettagli ── */}
       <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_260px]">
         <div className="min-w-0 space-y-8">
-          {/* Galleria di screenshot (copertine generate, in Fase 2 saranno i file caricati) */}
+          {/* Galleria: se i percorsi sono file caricati li mostra, altrimenti
+              disegna i segnaposto a gradiente (modalità demo) */}
           {(progetto.immagini ?? []).length > 0 && (
             <section>
               <h2 className="mb-3 text-lg font-semibold">Immagini</h2>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {progetto.immagini.map((nome, indice) => (
-                  <figure
-                    key={nome}
-                    className={cn(
-                      'flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br text-white',
-                      gradientePerSlug(progetto.slug + indice),
-                    )}
-                  >
-                    <IconaImmagine className="size-6 opacity-80" aria-hidden="true" />
-                    <figcaption className="sr-only">{nome}</figcaption>
-                  </figure>
-                ))}
+                {progetto.immagini.map((percorso, indice) => {
+                  const url = storage.urlPubblico(percorso)
+                  return (
+                    <figure
+                      key={`${percorso}-${indice}`}
+                      className={cn(
+                        'flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br text-white',
+                        gradientePerSlug(progetto.slug + indice),
+                      )}
+                    >
+                      {url ? (
+                        <img src={url} alt="" className="size-full object-cover" />
+                      ) : (
+                        <IconaImmagine className="size-6 opacity-80" aria-hidden="true" />
+                      )}
+                      <figcaption className="sr-only">{percorso}</figcaption>
+                    </figure>
+                  )
+                })}
               </div>
             </section>
           )}
@@ -436,11 +509,17 @@ function PaginaProgetto({ progetto }) {
             variante="fantasma"
             dimensione="sm"
             className="text-muted-foreground"
-            onClick={() =>
-              setAvviso(
-                'Grazie per la segnalazione (demo): la gestione delle segnalazioni arriva nella Fase 5.',
-              )
-            }
+            onClick={() => {
+              if (modalitaDati === 'demo') {
+                setAvviso(
+                  'Grazie per la segnalazione (demo): con Supabase configurato viene registrata nel database.',
+                )
+              } else if (!utente) {
+                setAvviso('Per segnalare serve un account: accedi dal menu in alto.')
+              } else {
+                setSegnalaAperto(true)
+              }
+            }}
           >
             <Flag /> Segnala
           </Bottone>
@@ -460,6 +539,49 @@ function PaginaProgetto({ progetto }) {
           {formattaNumero(progetto.like_count + (miPiace ? 1 : 0))}
         </Bottone>
       </div>
+
+      {/* Modulo di segnalazione (richiede l'account) */}
+      {segnalaAperto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Segnala il progetto"
+          onClick={() => setSegnalaAperto(false)}
+        >
+          <Card className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <CardIntestazione>
+              <CardTitolo className="text-base">Segnala «{progetto.titolo}»</CardTitolo>
+            </CardIntestazione>
+            <CardContenuto>
+              <form onSubmit={inviaSegnalazione} className="space-y-3">
+                <textarea
+                  value={motivoSegnalazione}
+                  onChange={(e) => setMotivoSegnalazione(e.target.value)}
+                  rows={3}
+                  placeholder="Che problema hai trovato? (spam, contenuti inappropriati, file pericoloso…)"
+                  className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  required
+                  aria-label="Motivo della segnalazione"
+                />
+                <div className="flex justify-end gap-2">
+                  <Bottone
+                    tipo="button"
+                    variante="fantasma"
+                    dimensione="sm"
+                    onClick={() => setSegnalaAperto(false)}
+                  >
+                    Annulla
+                  </Bottone>
+                  <Bottone tipo="submit" dimensione="sm" disabled={stoSegnalando}>
+                    <Flag /> {stoSegnalando ? 'Invio…' : 'Invia segnalazione'}
+                  </Bottone>
+                </div>
+              </form>
+            </CardContenuto>
+          </Card>
+        </div>
+      )}
 
       {/* Avviso «demo»: appare in basso e si chiude da solo */}
       {avviso && (

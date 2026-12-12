@@ -5,13 +5,26 @@ import {
   Compass,
   Gamepad2,
   Hexagon,
+  LogOut,
   Moon,
   Search,
+  Settings,
   Smartphone,
   Sun,
+  Upload,
+  UserRound,
 } from 'lucide-react'
 import { Bottone } from '@/components/ui/bottone'
 import { Input } from '@/components/ui/input'
+import {
+  Menu,
+  MenuContenuto,
+  MenuItem,
+  MenuGrilletto,
+  MenuSeparatore,
+} from '@/components/ui/dropdown-menu'
+import Avatar from '@/components/Avatar'
+import { FornitoreAuth, useAuth } from '@/context/AuthContext'
 import { useTema } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 
@@ -23,10 +36,11 @@ const VOCI_NAV = [
   { a: '/libri', etichetta: 'Libri', icona: BookOpen },
 ]
 
-// ── Header (su desktop): logo, navigazione, ricerca, tema, Accedi ────────
+// ── Header (su desktop): logo, navigazione, ricerca, tema, account ──────
 function Intestazione() {
   const naviga = useNavigate()
   const { tema, cambiaTema } = useTema()
+  const { utente, profilo, esci } = useAuth()
   const [cerca, setCerca] = useState('')
 
   function inviaRicerca(evento) {
@@ -77,7 +91,7 @@ function Intestazione() {
           </div>
         </form>
 
-        <div className="ml-auto flex items-center gap-1 md:ml-2">
+        <div className="ml-auto flex items-center gap-1.5 md:ml-2">
           <Bottone
             variante="fantasma"
             dimensione="icona"
@@ -86,9 +100,45 @@ function Intestazione() {
           >
             {tema === 'scuro' ? <Sun /> : <Moon />}
           </Bottone>
-          <Bottone dimensione="sm" comeFiglio>
-            <Link to="/accedi">Accedi</Link>
-          </Bottone>
+
+          {utente ? (
+            <>
+              <Bottone dimensione="sm" comeFiglio>
+                <Link to="/pubblica">
+                  <Upload /> Pubblica
+                </Link>
+              </Bottone>
+              <Menu>
+                <MenuGrilletto
+                  aria-label="Menu dell'account"
+                  className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Avatar persona={profilo} />
+                </MenuGrilletto>
+                <MenuContenuto align="end">
+                  <div className="px-2 py-1.5">
+                    <p className="text-sm font-medium">{profilo?.nome ?? utente.email}</p>
+                    <p className="text-xs text-muted-foreground">@{profilo?.username ?? '…'}</p>
+                  </div>
+                  <MenuSeparatore />
+                  <MenuItem onSelect={() => naviga(`/u/${profilo?.username ?? ''}`)}>
+                    <UserRound /> Il tuo profilo
+                  </MenuItem>
+                  <MenuItem onSelect={() => naviga('/impostazioni')}>
+                    <Settings /> Impostazioni
+                  </MenuItem>
+                  <MenuSeparatore />
+                  <MenuItem onSelect={() => esci()}>
+                    <LogOut /> Esci
+                  </MenuItem>
+                </MenuContenuto>
+              </Menu>
+            </>
+          ) : (
+            <Bottone dimensione="sm" comeFiglio>
+              <Link to="/accedi">Accedi</Link>
+            </Bottone>
+          )}
         </div>
       </div>
     </header>
@@ -136,14 +186,18 @@ function Piede() {
   )
 }
 
-// Struttura comune a tutte le pagine
-export default function Layout({ figli }) {
+// Struttura comune a tutte le pagine.
+// Nota: il contenuto JSX arriva in `children`, la prop standard di React.
+// FornitoreAuth rende l'account disponibile a header e pagine.
+export default function Layout({ children }) {
   return (
-    <div className="flex min-h-svh flex-col">
-      <Intestazione />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 md:pb-10">{figli}</main>
-      <Piede />
-      <NavMobile />
-    </div>
+    <FornitoreAuth>
+      <div className="flex min-h-svh flex-col">
+        <Intestazione />
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 md:pb-10">{children}</main>
+        <Piede />
+        <NavMobile />
+      </div>
+    </FornitoreAuth>
   )
 }

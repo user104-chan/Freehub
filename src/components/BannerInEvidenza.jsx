@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import Copertina from '@/components/Copertina'
 import { BadgeTipo } from '@/components/ui/badge'
+import { urlPubblico } from '@/lib/storage'
 
 /**
  * Banner scorrevole «In evidenza» della home:
@@ -16,7 +17,12 @@ export default function BannerInEvidenza({ progetti }) {
           to={`/p/${p.slug}`}
           className="group relative block w-[85%] shrink-0 snap-center overflow-hidden rounded-2xl shadow-lg sm:w-[70%] md:w-[58%]"
         >
-          <Copertina progetto={p} mostraTitolo={false} className="aspect-[16/7] w-full" />
+          <Copertina
+            progetto={p}
+            mostraTitolo={false}
+            url={urlPubblico(p.cover_path)}
+            className="aspect-[16/7] w-full"
+          />
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 p-4 text-white sm:p-5">
             <BadgeTipo tipo={p.tipo} className="mb-2 shadow" />
