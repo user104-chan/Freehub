@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="it" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#09090b" />
+    <meta
+      name="description"
+      content="FreeHub: pubblica, installa e leggi giochi, app e libri digitali. Gratis e open source."
+    />
+    <title>FreeHub — giochi, app e libri da scoprire</title>
+    <script>
+      // Applica subito il tema salvato (scuro di default) per evitare
+      // un «flash» di pagina bianca prima che React parta.
+      try {
+        const tema = localStorage.getItem('freehub-tema')
+        document.documentElement.classList.toggle('dark', tema !== 'chiaro')
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

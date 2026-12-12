@@ -1,0 +1,12 @@
+# Dipendenze e build
+node_modules
+dist
+
+# Variabili d'ambiente (mai nel repository!)
+.env
+.env.*
+!.env.example
+
+# File di sistema
+.DS_Store
+*.local
