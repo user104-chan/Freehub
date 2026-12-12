@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
+  Bell,
   BookOpen,
   Compass,
   Gamepad2,
@@ -25,6 +26,7 @@ import {
   MenuSeparatore,
 } from '@/components/ui/dropdown-menu'
 import Avatar from '@/components/Avatar'
+import * as db from '@/lib/db'
 import { FornitoreAuth, useAuth } from '@/context/AuthContext'
 import { useTema } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
@@ -40,9 +42,30 @@ const VOCI_NAV = [
 // ── Header (su desktop): logo, navigazione, ricerca, tema, account ──────
 function Intestazione() {
   const naviga = useNavigate()
+  const percorso = useLocation().pathname
   const { tema, cambiaTema } = useTema()
   const { utente, profilo, esci } = useAuth()
   const [cerca, setCerca] = useState('')
+
+  // (Fase 6) Notifiche non lette per il badge sulla campanella. Il conteggio
+  // si aggiorna a ogni cambio pagina, così basta aprire /notifiche per vederlo
+  // tornare a zero.
+  const [nonLette, setNonLette] = useState(0)
+  useEffect(() => {
+    if (!utente) {
+      setNonLette(0)
+      return
+    }
+    let attivo = true
+    db.quanteNotifiche(utente.id)
+      .then((n) => {
+        if (attivo) setNonLette(n)
+      })
+      .catch(() => {}) // un problema di rete non deve rompere l'header
+    return () => {
+      attivo = false
+    }
+  }, [utente, percorso])
 
   function inviaRicerca(evento) {
     evento.preventDefault()
@@ -104,6 +127,24 @@ function Intestazione() {
 
           {utente ? (
             <>
+              {/* Campanella delle notifiche, con il numero di quelle non lette */}
+              <Bottone
+                variante="fantasma"
+                dimensione="icona"
+                className="relative"
+                onClick={() => naviga('/notifiche')}
+                aria-label={nonLette > 0 ? `Notifiche: ${nonLette} non lette` : 'Notifiche'}
+              >
+                <Bell />
+                {nonLette > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground"
+                  >
+                    {nonLette > 9 ? '9+' : nonLette}
+                  </span>
+                )}
+              </Bottone>
               <Bottone dimensione="sm" comeFiglio>
                 <Link to="/pubblica">
                   <Upload /> Pubblica
@@ -183,8 +224,8 @@ function Piede() {
   return (
     <footer className="border-t py-6">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-1 px-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <p>FreeHub v0.1.0 — community attiva: like, commenti, recensioni e Segui.</p>
-        <p>Open source, licenza MIT. Prossima tappa: lettore di libri e giochi web.</p>
+        <p>FreeHub v0.1.0 — catalogo, community, lettore, giochi web e moderazione AI.</p>
+        <p>Open source, licenza MIT. Tutte le 6 fasi del progetto sono complete.</p>
       </div>
     </footer>
   )

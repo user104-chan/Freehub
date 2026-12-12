@@ -11,6 +11,11 @@ import { useAuth } from '@/context/AuthContext'
 import { usaTitoloPagina } from '@/lib/hooks'
 import { tempoTrascorso } from '@/lib/utils'
 
+// Somma un contatore (like_count, download_count, …) su tutti i progetti
+function somma(progetti, campo) {
+  return progetti.reduce((totale, p) => totale + (p[campo] ?? 0), 0)
+}
+
 // Profilo pubblico di un creatore: /u/:username
 export default function Profilo() {
   const { username } = useParams()
@@ -134,6 +139,24 @@ export default function Profilo() {
         <strong className="font-medium text-foreground">{statistiche.seguiti}</strong>{' '}
         {statistiche.seguiti === 1 ? 'seguito' : 'seguiti'}
       </p>
+
+      {/* (Fase 6) Statistiche dello sviluppatore: visibili solo a te, sul tuo
+          profilo. Sono la somma dei contatori dei tuoi progetti già caricati,
+          senza nessuna chiamata nuova al database. */}
+      {èIlTuoProfilo && progetti.length > 0 && (
+        <section aria-label="Le tue statistiche" className="grid grid-cols-3 gap-3 sm:max-w-md">
+          {[
+            { etichetta: 'Mi piace', valore: somma(progetti, 'like_count'), icona: '❤' },
+            { etichetta: 'Download', valore: somma(progetti, 'download_count'), icona: '⬇' },
+            { etichetta: 'Commenti', valore: somma(progetti, 'commenti_count'), icona: '💬' },
+          ].map((s) => (
+            <div key={s.etichetta} className="rounded-xl border bg-muted/30 p-3 text-center">
+              <p className="text-xl font-bold leading-none">{s.icona} {s.valore}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{s.etichetta}</p>
+            </div>
+          ))}
+        </section>
+      )}
       {messaggio && (
         <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
           {messaggio}

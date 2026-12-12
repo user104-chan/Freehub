@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Flame, Sparkles, Users } from 'lucide-react'
+import { Compass, Flame, Sparkles, Users } from 'lucide-react'
 import * as db from '@/lib/db'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Schede, SchedeElenco, SchedeGrilletto } from '@/components/ui/schede'
@@ -50,9 +50,11 @@ export default function Home() {
       db.novita(10),
       // I progetti di chi segui: solo con l'account, altrimenti riga con la nota
       db.daiCreatoriSeguiti(utente?.id ?? null),
+      // (Fase 6) Il feed «Per te»: consigli in base a ciò che apri e scarichi
+      db.feedPerTe(utente?.id ?? null),
     ])
-      .then(([inEvidenza, tendenza, novita, seguiti]) => {
-        if (attivo) setDati({ inEvidenza, tendenza, novita, seguiti })
+      .then(([inEvidenza, tendenza, novita, seguiti, perTe]) => {
+        if (attivo) setDati({ inEvidenza, tendenza, novita, seguiti, perTe })
       })
       .catch(() => {
         if (attivo) setErrore(true)
@@ -143,6 +145,31 @@ export default function Home() {
               ))
             )}
           </RigaOrizzontale>
+
+          {/* (Fase 6) «Per te»: consigli in base alle tue aperture e download.
+              La riga compare solo con l'account: il feed impara da te. */}
+          {utente && (
+            <RigaOrizzontale
+              titolo="Per te"
+              icona={Compass}
+              descrizione="Consigli in base ai progetti che apri e scarichi."
+            >
+              {dati.perTe.length === 0 ? (
+                <div className="w-full rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  Ancora nessun consiglio: apri e scarica i progetti che ti interessano, qui
+                  compariranno i simili.
+                </div>
+              ) : (
+                dati.perTe.map((p) => (
+                  <CardProgetto
+                    key={p.id}
+                    progetto={p}
+                    className="w-40 shrink-0 snap-start sm:w-48 md:w-52"
+                  />
+                ))
+              )}
+            </RigaOrizzontale>
+          )}
         </>
       )}
     </div>

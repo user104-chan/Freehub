@@ -13,7 +13,7 @@
  */
 
 import { autoriEsempio, commentiEsempio, progettiEsempio } from '@/data/progetti-esempio'
-import { punteggioTendenza } from '@/lib/trending'
+import { punteggioTendenza, punteggioConsiglio } from '@/lib/trending'
 import { valutaContenuto } from '@/lib/moderazione'
 import { supabase, modalitaDati as MODALITA } from '@/lib/supabase'
 
@@ -782,4 +782,136 @@ export async function salvaLettura(idProgetto, idUtente, posizione, segnalibri) 
       aggiornato_il: new Date().toISOString(),
     })
   if (error) throw new Error(messaggioErrore(error))
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   FASE 6 — Extra: interazioni («Per te»), notifiche, statistiche, ClamAV
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/** Registra un'interazione («vista» o «download»): nutre il feed «Per te». */
+export async function registraInterazione(idProgetto, idUtente, azione, info = {}) {
+  if (DEMO || !idUtente) return
+  if (MONGODB) {
+    await richiestaMongo('/interazioni', {
+      method: 'POST',
+      body: { project_id: idProgetto, azione },
+    })
+    return
+  }
+  // Supabase: qui l'RLS garantisce che la riga sia tua. Tipo e tag vengono
+  // copiati dal progetto, così il feed non deve rileggerlo.
+  const { error } = await supabase.from('interazioni').insert({
+    user_id: idUtente,
+    project_id: idProgetto,
+    azione,
+    tipo_progetto: info.tipo ?? null,
+    tag: info.tag ?? [],
+  })
+  if (error) throw new Error(messaggioErrore(error))
+}
+
+/** Le interazioni grezze dell'utente: materiale del feed «Per te». */
+export async function mieInterazioni(idUtente) {
+  if (DEMO || !idUtente) return []
+  if (MONGODB) {
+    const righe = await richiestaMongo('/interazioni/mie')
+    return Array.isArray(righe) ? righe : []
+  }
+  const { data, error } = await supabase
+    .from('interazioni')
+    .select('project_id, azione, tipo_progetto, tag, creato_il')
+    .eq('user_id', idUtente)
+    .order('creato_il', { ascending: false })
+    .limit(200)
+  if (error) throw new Error(messaggioErrore(error))
+  return data ?? []
+}
+
+/**
+ * Il feed «Per te»: progetti consigliati in base a quello che apri e scarichi.
+ * Il punteggio lo calcola punteggioConsiglio() in src/lib/trending.js, così
+ * l'algoritmo vive in un solo file leggibile.
+ */
+export async function feedPerTe(idUtente, limite = 10) {
+  if (DEMO || !idUtente) return []
+  const interazioni = await mieInterazioni(idUtente)
+  // Senza interazioni il feed non ha niente da imparare: niente consigli a caso
+  if (interazioni.length === 0) return []
+
+  const tutti = await elencoProgetti({})
+  const giaVisti = new Set(interazioni.map((i) => i.project_id))
+  return tutti
+    // I consigli devono scoprire cose nuove: niente tuoi progetti, niente
+    // progetti con cui hai già interagito
+    .filter((p) => p.autore_id !== idUtente && !giaVisti.has(p.id))
+    .map((p) => ({ progetto: p, punteggio: punteggioConsiglio(interazioni, p) }))
+    // Soglia: oltre il bonus «fresco» (max 2) serve una vera affinità
+    .filter((x) => x.punteggio > 2)
+    .sort((a, b) => b.punteggio - a.punteggio)
+    .slice(0, limite)
+    .map((x) => x.progetto)
+}
+
+/** Quante notifiche non lette (il numero sul badge della campanella). */
+export async function quanteNotifiche(idUtente) {
+  if (DEMO || !idUtente) return 0
+  if (MONGODB) {
+    const risposta = await richiestaMongo('/notifiche')
+    return risposta?.non_lette ?? 0
+  }
+  const { count, error } = await supabase
+    .from('notifiche')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', idUtente)
+    .eq('letto', false)
+  if (error) throw new Error(messaggioErrore(error))
+  return count ?? 0
+}
+
+/** Le ultime notifiche dell'utente, dalle più recenti. */
+export async function elencoNotifiche(idUtente, limite = 30) {
+  if (DEMO || !idUtente) return []
+  if (MONGODB) {
+    const risposta = await richiestaMongo('/notifiche')
+    return (risposta?.elenco ?? []).slice(0, limite)
+  }
+  const { data, error } = await supabase
+    .from('notifiche')
+    .select('*')
+    .eq('user_id', idUtente)
+    .order('creato_il', { ascending: false })
+    .limit(limite)
+  if (error) throw new Error(messaggioErrore(error))
+  return data ?? []
+}
+
+/** Segna tutte le notifiche come lette. */
+export async function segnaNotificheLette(idUtente) {
+  if (DEMO || !idUtente) return
+  if (MONGODB) {
+    await richiestaMongo('/notifiche/leggi', { method: 'PATCH' })
+    return
+  }
+  const { error } = await supabase
+    .from('notifiche')
+    .update({ letto: true })
+    .eq('user_id', idUtente)
+    .eq('letto', false)
+  if (error) throw new Error(messaggioErrore(error))
+}
+
+/**
+ * (Admin/moderatori) Fa scansionare il file di un progetto dal demone ClamAV.
+ * Disponibile solo con l'API (modalità «mongodb»): è il server, non il
+ * browser, a parlare con clamd.
+ */
+export async function scansionaProgetto(idProgetto) {
+  if (MONGODB) {
+    return richiestaMongo(`/moderation/projects/${encodeURIComponent(idProgetto)}/scan`, {
+      method: 'POST',
+    })
+  }
+  throw new Error(
+    'La scansione ClamAV è attiva solo con la modalità API (VITE_DATA_BACKEND=mongodb).',
+  )
 }

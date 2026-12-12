@@ -4,6 +4,7 @@ import express from 'express'
 import { MongoClient, ServerApiVersion } from 'mongodb'
 import { createClient } from '@supabase/supabase-js'
 import { valutaContenuto } from '../src/lib/moderazione.js'
+import { scansionaBuffer } from './clamav.js'
 
 const app = express()
 const porta = Number(process.env.PORT ?? 3001)
@@ -322,6 +323,62 @@ app.patch('/api/moderation/comments/:id', routeModeratore(async (req, res) => {
   res.json({ ok: true })
 }))
 
+// (Fase 6) Scansione antivirus OPZIONALE con ClamAV: un moderatore può far
+// controllare il file di un progetto al demone clamd (se configurato in .env).
+// Il file viene scaricato dall'archivio direttamente qui sul server: il
+// browser non entra mai nell'archivio. L'esito resta scritto sul progetto.
+app.post('/api/moderation/projects/:id/scan', routeModeratore(async (req, res) => {
+  const db = database()
+  const progetto = await db.collection('projects').findOne({ id: req.params.id })
+  if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
+  if (!progetto.file_path) throw erroreHttp(400, "Questo progetto non ha un file da scansionare.")
+  if (!supabasePubblico) {
+    throw erroreHttp(503, "Supabase non configurato: non riesco a leggere il file dall'archivio.")
+  }
+  if ((progetto.file_dimensione ?? 0) > 50 * 1024 * 1024) {
+    throw erroreHttp(400, 'File troppo grande per la scansione (limite 50 MB).')
+  }
+
+  // Scarico il file dall'archivio Supabase (bucket «freehub») in memoria
+  const { data: blob, error: erroreFile } = await supabasePubblico
+    .storage.from('freehub')
+    .download(progetto.file_path)
+  if (erroreFile || !blob) {
+    throw erroreHttp(502, "Non è stato possibile scaricare il file dall'archivio.")
+  }
+  const buffer = Buffer.from(await blob.arrayBuffer())
+
+  const esito = await scansionaBuffer(buffer)
+  const adesso = new Date()
+  if (esito.infetto) {
+    // File infetto: nascosto SUBITO, ma non cancellato (l'admin confermerà).
+    // Una voce in coda spiega il motivo, così la revisione è un click solo.
+    await db.collection('projects').updateOne(
+      { id: progetto.id },
+      { $set: { stato: 'nascosto', scan_clamav: 'infetto', scanato_il: adesso } },
+    )
+    await db.collection('moderation_queue').updateMany(
+      { target_tipo: 'progetto', target_id: progetto.id, stato: 'in_attesa' },
+      { $set: { stato: 'chiusa' } },
+    )
+    await db.collection('moderation_queue').insertOne({
+      id: randomUUID(),
+      target_tipo: 'progetto',
+      target_id: progetto.id,
+      punteggio_ai: null,
+      motivo_ai: `Antivirus: ${esito.dettaglio}`,
+      stato: 'in_attesa',
+      creato_il: adesso,
+    })
+  } else {
+    await db.collection('projects').updateOne(
+      { id: progetto.id },
+      { $set: { scan_clamav: 'pulito', scanato_il: adesso } },
+    )
+  }
+  res.json(esito)
+}))
+
 app.delete('/api/projects/:id', routeProtetta(async (req, res) => {
   if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
   const progetti = database().collection('projects')
@@ -395,6 +452,55 @@ app.post('/api/projects/:id/download', endpoint(async (req, res) => {
   res.json({ ok: true })
 }))
 
+/* ── Notifiche (Fase 6): un like, un commento o un follow generano un avviso
+   per l'autore. Su Supabase lo fanno i trigger dello schema.sql; qui (MongoDB)
+   lo facciamo a mano. L'AI non c'entra: si notifica solo un'azione reale. ── */
+
+// Nome leggibile dell'utente che ha causato la notifica (dal profilo Supabase)
+async function nomeDi(id) {
+  if (!supabasePubblico) return 'Qualcuno'
+  const { data } = await supabasePubblico
+    .from('profiles')
+    .select('nome, username')
+    .eq('id', id)
+    .maybeSingle()
+  return data?.nome || data?.username || 'Qualcuno'
+}
+
+// Crea la notifica. Non viene mai notificato chi ha causato l'evento; se la
+// creazione fallisce l'azione prosegue comunque (loggiamo e basta).
+async function creaNotifica({ destinatario, attore, tipo, progettoId }) {
+  if (!destinatario || destinatario === attore) return
+  try {
+    const [nome, trovato] = await Promise.all([
+      nomeDi(attore),
+      progettoId
+        ? database().collection('projects').findOne({ id: progettoId }, { projection: { titolo: 1, slug: 1 } })
+        : Promise.resolve(null),
+    ])
+    const titolo = trovato?.titolo ?? 'un progetto'
+    const frasi = {
+      like: `${nome} ha messo «mi piace» a «${titolo}»`,
+      commento: `${nome} ha commentato «${titolo}»`,
+      risposta: `${nome} ha risposto al tuo commento su «${titolo}»`,
+      segui: `${nome} ha iniziato a seguirti`,
+    }
+    await database().collection('notifiche').insertOne({
+      id: randomUUID(),
+      user_id: destinatario,   // destinatario
+      tipo,
+      testo: frasi[tipo] ?? `Nuova azione di ${nome}`,
+      progetto_id: progettoId ?? null,
+      progetto_slug: trovato?.slug ?? null,   // per il link dalla lista notifiche
+      autore_id: attore,       // chi l'ha causata
+      letto: false,
+      creato_il: new Date(),
+    })
+  } catch (errore) {
+    console.error('Notifica non creata:', errore.message)
+  }
+}
+
 /* ── Community (Fase 3): like, commenti/recensioni, follow, preferiti ──
    I contatori like_count e commenti_count vengono aggiornati qui a mano:
    MongoDB non ha i trigger che in Supabase fanno il lavoro da soli. */
@@ -418,9 +524,18 @@ app.post('/api/projects/:id/like', routeProtetta(async (req, res) => {
   const progetto = await db.collection('projects').findOneAndUpdate(
     { id: req.params.id },
     { $inc: { like_count: presente ? -1 : 1 } },
-    { returnDocument: 'after', projection: { like_count: 1 } },
+    { returnDocument: 'after', projection: { id: 1, like_count: 1, autore_id: 1, titolo: 1 } },
   )
   if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
+  // (Fase 6) un «mi piace» nuovo avvisa l'autore del progetto
+  if (!presente) {
+    await creaNotifica({
+      destinatario: progetto.autore_id,
+      attore: req.account.id,
+      tipo: 'like',
+      progettoId: progetto.id,
+    })
+  }
   res.json({ mi_piace: !presente, like_count: progetto.like_count ?? 0 })
 }))
 
@@ -474,14 +589,14 @@ app.post('/api/projects/:id/comments', routeProtetta(async (req, res) => {
 
   const db = database()
   const progetto = await db.collection('projects')
-    .findOne({ id: req.params.id }, { projection: { id: 1 } })
+    .findOne({ id: req.params.id }, { projection: { id: 1, autore_id: 1, titolo: 1 } })
   if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
 
   // Le risposte valgono solo se il commento padre esiste sullo stesso progetto
   let padreValido = null
   if (parent_id && idValido(parent_id)) {
     padreValido = await db.collection('comments')
-      .findOne({ id: parent_id, project_id: progetto.id }, { projection: { _id: 1 } })
+      .findOne({ id: parent_id, project_id: progetto.id }, { projection: { _id: 1, user_id: 1 } })
   }
   if (parent_id && !padreValido) throw erroreHttp(400, 'Il commento a cui rispondere non esiste.')
 
@@ -507,6 +622,14 @@ app.post('/api/projects/:id/comments', routeProtetta(async (req, res) => {
   if (!commento.nascosto) {
     await db.collection('projects')
       .updateOne({ id: progetto.id }, { $inc: { commenti_count: 1 } })
+    // (Fase 6) un commento visibile avvisa l'autore del progetto, oppure chi
+    // aveva scritto il commento a cui si sta rispondendo
+    await creaNotifica({
+      destinatario: padreValido?.user_id ?? progetto.autore_id,
+      attore: req.account.id,
+      tipo: padreValido ? 'risposta' : 'commento',
+      progettoId: progetto.id,
+    })
   }
 
   // I casi con dubbi (medio e alto) finiscono in coda per una persona
@@ -556,6 +679,8 @@ app.post('/api/users/:id/follow', routeProtetta(async (req, res) => {
     await follows.deleteOne(chiave)
   } else {
     await follows.insertOne({ ...chiave, creato_il: new Date() })
+    // (Fase 6) un follow nuovo avvisa chi è stato seguito
+    await creaNotifica({ destinatario: req.params.id, attore: req.account.id, tipo: 'segui' })
   }
   const seguaci = await follows.countDocuments({ seguito_id: req.params.id })
   res.json({ seguito: !presente, seguaci })
@@ -599,6 +724,62 @@ app.get('/api/feed/seguiti', routeProtetta(async (req, res) => {
     .limit(10)
     .toArray()
   res.json(await conAutori(righe.map(proiezione)))
+}))
+
+/* ── Fase 6: interazioni (materiale del feed «Per te») e notifiche ── */
+
+// Registra un'interazione («vista» sulla pagina o «download» del file):
+// il feed «Per te» impara da queste i tipi e i tag preferiti dell'utente.
+app.post('/api/interazioni', routeProtetta(async (req, res) => {
+  const azione = req.body?.azione
+  if (!['vista', 'download'].includes(azione)) throw erroreHttp(400, 'Azione non valida.')
+  const projectId = req.body?.project_id
+  if (!idValido(projectId)) throw erroreHttp(400, 'Progetto non valido.')
+
+  const db = database()
+  const progetto = await db.collection('projects')
+    .findOne({ id: projectId, stato: 'approvato' }, { projection: { tipo: 1, tag: 1 } })
+  if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
+
+  // Copiamo qui tipo e tag del progetto: così il feed non deve ricaricarlo
+  await db.collection('interazioni').insertOne({
+    id: randomUUID(),
+    user_id: req.account.id,
+    project_id: projectId,
+    azione,
+    tipo_progetto: progetto.tipo ?? null,
+    tag: progetto.tag ?? [],
+    creato_il: new Date(),
+  })
+  res.status(201).json({ ok: true })
+}))
+
+// Le interazioni dell'utente: materiale grezzo. Il punteggio lo calcola il
+// browser con la funzione in src/lib/trending.js (algoritmo in un solo posto).
+app.get('/api/interazioni/mie', routeProtetta(async (req, res) => {
+  const righe = await database().collection('interazioni')
+    .find({ user_id: req.account.id })
+    .sort({ creato_il: -1 })
+    .limit(200)
+    .toArray()
+  res.json(righe.map(({ _id, ...riga }) => riga))
+}))
+
+// Le notifiche dell'utente (dalle più recenti) + quante non ha ancora letto.
+app.get('/api/notifiche', routeProtetta(async (req, res) => {
+  const notifiche = database().collection('notifiche')
+  const [elenco, non_lette] = await Promise.all([
+    notifiche.find({ user_id: req.account.id }).sort({ creato_il: -1 }).limit(30).toArray(),
+    notifiche.countDocuments({ user_id: req.account.id, letto: false }),
+  ])
+  res.json({ elenco: elenco.map(({ _id, ...n }) => n), non_lette })
+}))
+
+// Segna tutte le notifiche come lette.
+app.patch('/api/notifiche/leggi', routeProtetta(async (req, res) => {
+  await database().collection('notifiche')
+    .updateMany({ user_id: req.account.id, letto: false }, { $set: { letto: true } })
+  res.json({ ok: true })
 }))
 
 /* ── Libreria di lettura (Fase 4): ripresa e segnalibri, un record per libro ── */
@@ -659,6 +840,9 @@ async function avvia() {
       db.collection('follows').createIndex({ seguito_id: 1 }),
       db.collection('reading').createIndex({ user_id: 1, project_id: 1 }, { unique: true }),
       db.collection('reports').createIndex({ id: 1 }, { unique: true }),
+      // Fase 6: interazioni («Per te») e notifiche (campanella)
+      db.collection('interazioni').createIndex({ user_id: 1, creato_il: -1 }),
+      db.collection('notifiche').createIndex({ user_id: 1, creato_il: -1 }),
     ])
     console.log(`MongoDB collegato al database "${nomeDatabase}".`)
   } else {

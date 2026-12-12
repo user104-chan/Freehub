@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -303,6 +303,20 @@ function PaginaProgetto({ progetto }) {
     }
   }, [progetto.id, progetto.autore_id, èAutore, utente])
 
+  // (Fase 6) Registra la «vista» per il feed «Per te»: il feed impara da ciò
+  // che apri. Il ref evita di contarla due volte col doppio montaggio in sviluppo.
+  const vistaRegistrata = useRef('')
+  useEffect(() => {
+    if (!utente || !progetto.id) return
+    const chiave = `${utente.id}:${progetto.id}`
+    if (vistaRegistrata.current === chiave) return
+    vistaRegistrata.current = chiave
+    db.registraInterazione(progetto.id, utente.id, 'vista', {
+      tipo: progetto.tipo,
+      tag: progetto.tag ?? [],
+    }).catch(() => {}) // se fallisce, la pagina prosegue senza problemi
+  }, [utente, progetto.id, progetto.tipo, progetto.tag])
+
   // Il conto alla rovescia del limite «un commento al minuto»
   useEffect(() => {
     if (pausaCommenti <= 0) return undefined
@@ -435,6 +449,11 @@ function PaginaProgetto({ progetto }) {
     try {
       setStoScaricando(true)
       await db.incrementaDownload(progetto.id)
+      // (Fase 6) il download è il segnale più forte per il feed «Per te»
+      db.registraInterazione(progetto.id, utente?.id, 'download', {
+        tipo: progetto.tipo,
+        tag: progetto.tag ?? [],
+      }).catch(() => {})
       const url = await storage.urlDownload(progetto.file_path)
       if (!url) throw new Error('file non trovato')
       const link = document.createElement('a')

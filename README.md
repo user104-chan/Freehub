@@ -2,7 +2,7 @@
 
 Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li installano (o li leggono nel browser) e interagiscono con like, commenti e «Segui». Gratis e open source.
 
-> **Stato: Fase 5 — «Moderazione AI» completata.** Filtro con regole (spam, insulti, link sospetti) su progetti e commenti: rischio basso → approvato da solo, medio → in coda, alto → nascosto. L'AI nasconde e propone, non cancella mai; l'admin conferma da `/admin` con riassunti e revisione dei commenti. Le fasi 1–4 (catalogo, account, community, lettore/giochi/PWA) sono attive.
+> **Stato: progetto COMPLETO — tutte le 6 fasi attive.** Fase 6 («Extra»): feed «Per te» che impara da ciò che apri e scarichi, statistiche per gli sviluppatori, notifiche con campanella, scansione antivirus ClamAV opzionale. Le fasi 1–5 (catalogo, account, community, lettore/giochi/PWA, moderazione AI) sono attive.
 
 ## Fasi del progetto
 
@@ -13,7 +13,7 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 | 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ✅ |
 | 4 | Lettore EPUB/PDF, giochi web in iframe sandbox, PWA | ✅ |
 | 5 | Moderazione AI e pannello admin (il pannello manuale esiste già) | ✅ |
-| 6 | Extra: «Per te», statistiche, notifiche, scansione ClamAV | ⏳ |
+| 6 | Extra: «Per te», statistiche, notifiche, scansione ClamAV | ✅ |
 
 ## Requisiti
 
@@ -89,7 +89,20 @@ La stringa Atlas resta solo nel processo Node: non usare `VITE_MONGODB_URI` e no
 - Commenti: rischio **alto** → nascosto subito (non conta nel contatore), medio → visibile ma in coda; entrambi revisionabili dalla scheda «Commenti» di `/admin`.
 - L'AI **non cancella e non banna**: nasconde e propone; l'admin riapre, approva o elimina con un click.
 - **Segnalazioni**: raggruppate per contenuto, ordinate per gravità e riassunte in una riga con le parole chiave; «Risolvi tutte» chiude il gruppo.
-- Il modello linguistico «per i casi dubbi» delle specifiche resta un'aggiunta futura in blocco; per i file, la scansione **ClamAV** è prevista nella Fase 6.
+- Il modello linguistico «per i casi dubbi» delle specifiche resta un'aggiunta futura in blocco; per i file vedi la scansione ClamAV qui sotto.
+
+### Extra (Fase 6)
+
+- **Feed «Per te»**: ogni apertura di pagina progetto («vista») e ogni download registrano un'interazione nel tuo account (`interazioni`); la formula di consiglio vive accanto a quella di tendenza in **`src/lib/trending.js`** (`punteggioConsiglio`, commentata): un download vale 3, una vista 1; il tipo del progetto pesa triplo, poi i tag in comune. Nella home la riga «Per te» compare solo con l'account e solo dopo le prime interazioni.
+- **Statistiche sviluppatore**: sul tuo profilo, la somma di like, download e commenti dei tuoi progetti (calcolata sui dati già caricati, zero chiamate nuove).
+- **Notifiche**: like, commenti/risposte e «Segui» ricevuti generano una notifica (campanella in alto con badge). Su Supabase le creano i trigger SQL in `schema.sql` (`nuova_notifica`); in modalità API le crea il server. Aprendo `/notifiche` tutto viene segnato come letto dopo un attimo.
+- **Scansione ClamAV (opzionale)**: il sito funziona anche senza. Per attivarla: `brew install clamav`, copia la configurazione di esempio e avvia il demone:
+  ```bash
+  cp /opt/homebrew/etc/clamav/clamd.conf.sample /opt/homebrew/etc/clamav/clamd.conf
+  clamd
+  ```
+  poi scommenta `CLAMAV_HOST` e `CLAMAV_PORT` in `.env` e riavvia l'API. Da `/admin` ogni progetto in coda avrà il bottone **Scansiona**: il server scarica il file dall'archivio e lo passa a clamd (protocollo INSTREAM, vedi `server/clamav.js`); esito «pulito» → badge verde sul progetto, «infetto» → progetto nascosto subito e voce in coda per l'admin (che conferma o riapre: l'antivirus non cancella mai da solo). Disponibile solo in modalità API (`VITE_DATA_BACKEND=mongodb`).
+- **Secondo database**: non serve oggi. Il vincolo n. 5 (tutto l'accesso ai dati passa da `src/lib/db.js`, `src/lib/storage.js` e `server/index.js`) è pensato esattamente per questo: quando servirà, si aggiunge una modalità senza toccare le pagine.
 
 ## Archivio file: Supabase Storage oggi, Cloudflare R2 domani
 

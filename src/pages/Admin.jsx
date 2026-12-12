@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bot, Check, ExternalLink, Eye, EyeOff, Flag, MessageSquare, ShieldAlert, Trash2 } from 'lucide-react'
+import { Bot, Check, ExternalLink, Eye, EyeOff, Flag, MessageSquare, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import * as db from '@/lib/db'
 import { riassuntoSegnalazioni } from '@/lib/moderazione'
 import { useAuth } from '@/context/AuthContext'
@@ -12,7 +12,7 @@ import { usaTitoloPagina } from '@/lib/hooks'
 import { cn, tempoTrascorso, formattaDimensione } from '@/lib/utils'
 
 // Riga di un progetto in coda
-function RigaCoda({ progetto, suApprova, suNascondi, suElimina, staLavorando }) {
+function RigaCoda({ progetto, suApprova, suNascondi, suElimina, suScansiona, staLavorando }) {
   return (
     <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
@@ -38,8 +38,33 @@ function RigaCoda({ progetto, suApprova, suNascondi, suElimina, staLavorando }) 
             </span>
           </p>
         )}
+        {/* (Fase 6) Esito dell'ultima scansione antivirus, se c'è stata */}
+        {progetto.scan_clamav && (
+          <p className="mt-1.5 text-xs">
+            {progetto.scan_clamav === 'pulito' ? (
+              <span className="text-green-700 dark:text-green-400">
+                🛡 ClamAV: nessuna infezione trovata
+              </span>
+            ) : (
+              <span className="text-red-700 dark:text-red-400">
+                🦠 ClamAV: file segnato come infetto — verificare
+              </span>
+            )}
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
+        {/* Scansione antivirus opzionale (Fase 6): serve clamd configurato in .env */}
+        {progetto.file_path && suScansiona && (
+          <Bottone
+            variante="contorno"
+            dimensione="sm"
+            disabled={staLavorando}
+            onClick={() => suScansiona(progetto)}
+          >
+            <ShieldCheck /> {progetto.scan_clamav ? 'Riscansiona' : 'Scansiona'}
+          </Bottone>
+        )}
         {progetto.stato !== 'approvato' && (
           <Bottone dimensione="sm" disabled={staLavorando} onClick={() => suApprova(progetto)}>
             <Check /> Approva
@@ -267,6 +292,7 @@ export default function Admin() {
                   staLavorando={staLavorando}
                   suApprova={(progetto) => conRicarica(() => db.cambiaStatoProgetto(progetto.id, 'approvato'))}
                   suNascondi={(progetto) => conRicarica(() => db.cambiaStatoProgetto(progetto.id, 'nascosto'))}
+                  suScansiona={(progetto) => conRicarica(() => db.scansionaProgetto(progetto.id))}
                   suElimina={(progetto) => {
                     if (window.confirm(`Eliminare davvero «${progetto.titolo}»? Non si può annullare.`)) {
                       conRicarica(() => db.eliminaProgetto(progetto))

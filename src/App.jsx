@@ -11,6 +11,7 @@ import Admin from '@/pages/Admin'
 import Profilo from '@/pages/Profilo'
 import Impostazioni from '@/pages/Impostazioni'
 import Preferiti from '@/pages/Preferiti'
+import Notifiche from '@/pages/Notifiche'
 import Leggi from '@/pages/Leggi'
 import Gioca from '@/pages/Gioca'
 import InArrivo from '@/pages/InArrivo'
@@ -49,6 +50,9 @@ export default function App() {
 
         {/* Fase 3 — Community e feed */}
         <Route path="/preferiti" element={<Preferiti />} />
+
+        {/* Fase 6 — Notifiche (la campanella in alto) */}
+        <Route path="/notifiche" element={<Notifiche />} />
 
         {/* Fase 4 — Lettore e giochi web */}
         <Route path="/leggi/:slug" element={<Leggi />} />

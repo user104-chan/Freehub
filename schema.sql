@@ -417,6 +417,135 @@ create policy "Cancellazione dei propri file" on storage.objects
   using (bucket_id = 'freehub' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- ═══════════════════════════════════════════════════════════════════════
+-- (FASE 6) INTERAZIONI — alimenta il feed «Per te»
+-- Ogni volta che apri la pagina di un progetto o scarichi un file, registriamo
+-- un'interazione: il feed impara i tuoi tipi e tag preferiti. Solo le tue righe.
+-- ═══════════════════════════════════════════════════════════════════════
+create table if not exists public.interazioni (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null references public.profiles on delete cascade,
+  project_id     uuid references public.projects on delete cascade,
+  azione         text not null check (azione in ('vista', 'download')),
+  tipo_progetto  text,                                   -- copiato dal progetto (gioco|app|libro)
+  tag            text[] not null default '{}',           -- copiati dal progetto
+  creato_il      timestamptz not null default now()
+);
+create index if not exists interazioni_utente on public.interazioni (user_id, creato_il desc);
+
+alter table public.interazioni enable row level security;
+drop policy if exists "Le tue interazioni restano tue" on public.interazioni;
+create policy "Le tue interazioni restano tue" on public.interazioni
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- (FASE 6) NOTIFICHE — la campanella in alto
+-- Un like, un commento o un nuovo seguace generano una notifica. Le creano i
+-- trigger qui sotto (security definer), quindi NIENTE policy di insert: nessuno
+-- può scrivere notifiche a mano. Ognuno legge e segna come lette solo le sue.
+-- ═══════════════════════════════════════════════════════════════════════
+create table if not exists public.notifiche (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.profiles on delete cascade,  -- destinatario
+  tipo        text not null check (tipo in ('like', 'commento', 'risposta', 'segui')),
+  testo       text not null,
+  progetto_id uuid references public.projects on delete cascade,
+  progetto_slug text,                                          -- per il link dalla lista
+  autore_id   uuid references public.profiles on delete set null,          -- chi l'ha causata
+  letto       boolean not null default false,
+  creato_il   timestamptz not null default now()
+);
+create index if not exists notifiche_destinatario on public.notifiche (user_id, creato_il desc);
+
+alter table public.notifiche enable row level security;
+drop policy if exists "Lettura delle proprie notifiche" on public.notifiche;
+create policy "Lettura delle proprie notifiche" on public.notifiche
+  for select to authenticated using (user_id = auth.uid());
+drop policy if exists "Aggiornamento delle proprie notifiche" on public.notifiche;
+create policy "Aggiornamento delle proprie notifiche" on public.notifiche
+  for update to authenticated using (user_id = auth.uid());
+
+-- Funzione comune dei tre trigger: crea la notifica. security definer perché
+-- scrive nella tabella notifiche per conto del sistema (niente policy di insert).
+create or replace function public.nuova_notifica()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  destinatario uuid;   -- chi riceve la notifica (l'autore del progetto / seguito)
+  attore       uuid;   -- chi l'ha causata (mi piace, commento, follow)
+  progetto     uuid;
+  tipo_n       text;
+  testo_n      text;
+  nome_attore  text;
+  titolo_p     text;
+begin
+  -- Secondo la tabella su cui scatta il trigger, ricava i dati dell'evento
+  if tg_table_name = 'likes' then
+    attore := new.user_id;
+    progetto := new.project_id;
+    destinatario := (select autore_id from projects where id = progetto);
+    tipo_n := 'like';
+  elsif tg_table_name = 'comments' then
+    -- I commenti nascosti non notificano nulla
+    if new.nascosto then return new; end if;
+    attore := new.user_id;
+    progetto := new.project_id;
+    if new.parent_id is not null then
+      -- È una risposta: avvisa l'autore del commento a cui si risponde
+      destinatario := (select user_id from comments where id = new.parent_id);
+      tipo_n := 'risposta';
+    else
+      -- Commento nuovo: avvisa l'autore del progetto
+      destinatario := (select autore_id from projects where id = progetto);
+      tipo_n := 'commento';
+    end if;
+  elsif tg_table_name = 'follows' then
+    attore := new.follower_id;
+    destinatario := new.seguito_id;
+    tipo_n := 'segui';
+  end if;
+
+  -- Niente notifica se ti sei fatto un like/commento/follow da solo
+  if destinatario is null or destinatario = attore then
+    return new;
+  end if;
+
+  -- Testo leggibile: «Mario ha messo «mi piace» a «Super Gioco»»
+  select coalesce(nome, username, 'Qualcuno') into nome_attore
+    from profiles where id = attore;
+  select titolo into titolo_p from projects where id = progetto;
+  testo_n := case tipo_n
+    when 'like'     then nome_attore || ' ha messo «mi piace» a «' || titolo_p || '»'
+    when 'commento' then nome_attore || ' ha commentato «' || titolo_p || '»'
+    when 'risposta' then nome_attore || ' ha risposto al tuo commento su «' || titolo_p || '»'
+    when 'segui'    then nome_attore || ' ha iniziato a seguirti'
+  end;
+
+  insert into notifiche (user_id, tipo, testo, progetto_id, progetto_slug, autore_id)
+  values (destinatario, tipo_n, testo_n, progetto,
+          (select slug from projects where id = progetto),
+          attore);
+  return new;
+end;
+$$;
+
+drop trigger if exists notifica_like on public.likes;
+create trigger notifica_like after insert on public.likes
+  for each row execute function public.nuova_notifica();
+
+drop trigger if exists notifica_commento on public.comments;
+create trigger notifica_commento after insert on public.comments
+  for each row execute function public.nuova_notifica();
+
+drop trigger if exists notifica_follow on public.follows;
+create trigger notifica_follow after insert on public.follows
+  for each row execute function public.nuova_notifica();
+
+-- ═══════════════════════════════════════════════════════════════════════
 -- ULTIMO PASSO (una volta sola): renditi admin.
 -- Registrati dal sito, poi sostituisci «tuo-username» e incolla qui:
 --
