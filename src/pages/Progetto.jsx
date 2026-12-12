@@ -10,7 +10,10 @@ import {
   Image as IconaImmagine,
   MessageCircle,
   Play,
+  Reply,
   Star,
+  Trash2,
+  UserRoundPlus,
   X,
 } from 'lucide-react'
 import * as db from '@/lib/db'
@@ -52,8 +55,68 @@ function Stelle({ voto }) {
   )
 }
 
-// Un commento (o una recensione, per i libri) con eventuali risposte
-function Commento({ commento }) {
+// Le stelle cliccabili per dare un voto (1–5) alle recensioni dei libri
+function SelettoreStelle({ valore, onChange }) {
+  return (
+    <div className="flex items-center gap-0.5" role="radiogroup" aria-label="Il tuo voto in stelle">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={valore === n}
+          aria-label={`${n} ${n === 1 ? 'stella' : 'stelle'}`}
+          onClick={() => onChange(valore === n ? 0 : n)}
+          className="rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Star
+            aria-hidden="true"
+            className={cn(
+              'size-5 transition-colors',
+              n <= valore ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40',
+            )}
+          />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// Un commento (o una recensione, per i libri) con eventuali risposte.
+// Le azioni (rispondi / elimina) arrivano dalla pagina, che ha i dati dell'account.
+function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, moduloRisposta, suElimina }) {
+  const puòEliminare = Boolean(
+    utente && (commento.autore?.id === utente.id || èModeratore),
+  )
+
+  // I pulsanti piccoli «Rispondi» / «Elimina», mostrati solo se servono
+  const Azioni = () => {
+    if (!suRispondi && !puòEliminare) return null
+    return (
+      <span className="ml-auto flex items-center gap-1">
+        {suRispondi && (
+          <button
+            type="button"
+            onClick={suRispondi}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <Reply className="size-3.5" aria-hidden="true" /> Rispondi
+          </button>
+        )}
+        {puòEliminare && (
+          <button
+            type="button"
+            onClick={() => suElimina(commento.id)}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            aria-label="Elimina questo commento"
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" /> Elimina
+          </button>
+        )}
+      </span>
+    )
+  }
+
   return (
     <li className="space-y-2">
       <div className="flex items-start gap-3">
@@ -64,6 +127,7 @@ function Commento({ commento }) {
             <span className="text-xs text-muted-foreground">
               · {tempoTrascorso(commento.creato_il)}
             </span>
+            <Azioni />
           </div>
           {commento.voto != null && (
             <div className="mt-1">
@@ -73,22 +137,43 @@ function Commento({ commento }) {
           <p className="mt-1 text-sm text-foreground/90">{commento.testo}</p>
         </div>
       </div>
+
+      {/* Il form per rispondere, aperto solo su questo commento */}
+      {rispostaAperta && moduloRisposta}
+
       {commento.risposte?.length > 0 && (
         <ul className="ml-11 space-y-2 border-l pl-4">
-          {commento.risposte.map((risposta) => (
-            <li key={risposta.id} className="flex items-start gap-2">
-              <Avatar persona={risposta.autore} className="size-6 text-[9px]" />
-              <div className="min-w-0 flex-1 rounded-lg border bg-muted/40 p-2.5">
-                <span className="text-xs font-medium">
-                  {risposta.autore?.nome ?? 'Sconosciuto'}
-                </span>
-                <span className="ml-1.5 text-xs text-muted-foreground">
-                  · {tempoTrascorso(risposta.creato_il)}
-                </span>
-                <p className="mt-0.5 text-sm text-foreground/90">{risposta.testo}</p>
-              </div>
-            </li>
-          ))}
+          {commento.risposte.map((risposta) => {
+            const siEliminaRisposta = Boolean(
+              utente && (risposta.autore?.id === utente.id || èModeratore),
+            )
+            return (
+              <li key={risposta.id} className="flex items-start gap-2">
+                <Avatar persona={risposta.autore} className="size-6 text-[9px]" />
+                <div className="min-w-0 flex-1 rounded-lg border bg-muted/40 p-2.5">
+                  <div className="flex flex-wrap items-center gap-x-1.5">
+                    <span className="text-xs font-medium">
+                      {risposta.autore?.nome ?? 'Sconosciuto'}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      · {tempoTrascorso(risposta.creato_il)}
+                    </span>
+                    {siEliminaRisposta && (
+                      <button
+                        type="button"
+                        onClick={() => suElimina(risposta.id)}
+                        className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        aria-label="Elimina questa risposta"
+                      >
+                        <Trash2 className="size-3" aria-hidden="true" /> Elimina
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-sm text-foreground/90">{risposta.testo}</p>
+                </div>
+              </li>
+            )
+          })}
         </ul>
       )}
     </li>
@@ -164,10 +249,19 @@ export default function Progetto() {
   return <PaginaProgetto key={progetto.id} progetto={progetto} />
 }
 
-// Parte interattiva: qui vivono gli stati «demo» (like, Segui) e le azioni vere
+// Parte interattiva: like e Segui veri, commenti con risposte e recensioni
 function PaginaProgetto({ progetto }) {
-  const [seguito, setSeguito] = useState(false)
-  const [miPiace, setMiPiace] = useState(false)
+  const [miPiaceDb, setMiPiaceDb] = useState(false) // il like vero, dal database
+  const [miPiaceIniziale, setMiPiaceIniziale] = useState(false) // c'era già al caricamento?
+  const [seguitoDb, setSeguitoDb] = useState(false) // seguo già l'autore?
+  const [commenti, setCommenti] = useState(progetto.commenti ?? []) // albero dei commenti
+  const [deltaCommenti, setDeltaCommenti] = useState(0) // scritti/eliminati in questa visita
+  const [testoCommento, setTestoCommento] = useState('')
+  const [voto, setVoto] = useState(0) // recensione: 0 = nessun voto dato
+  const [rispostaA, setRispostaA] = useState(null) // id del commento a cui stai rispondendo
+  const [testoRisposta, setTestoRisposta] = useState('')
+  const [attendoCommento, setAttendoCommento] = useState(false)
+  const [pausaCommenti, setPausaCommenti] = useState(0) // secondi rimasti (1 commento al minuto)
   const [avviso, setAvviso] = useState(null)
   const [stoScaricando, setStoScaricando] = useState(false)
   const [segnalaAperto, setSegnalaAperto] = useState(false)
@@ -184,6 +278,134 @@ function PaginaProgetto({ progetto }) {
   }, [avviso])
 
   const èAutore = utente?.id === progetto.autore_id
+
+  // All'apertura: il progetto piace già? E seguo già l'autore?
+  useEffect(() => {
+    if (!utente) return undefined
+    let attivo = true
+    db.likeMio(progetto.id, utente.id)
+      .then((v) => {
+        if (attivo) {
+          setMiPiaceDb(v)
+          setMiPiaceIniziale(v)
+        }
+      })
+      .catch(() => {})
+    if (progetto.autore_id && !èAutore) {
+      db.statisticheSeguito(progetto.autore_id, utente.id)
+        .then((s) => {
+          if (attivo) setSeguitoDb(s.seguitoDaMe)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      attivo = false
+    }
+  }, [progetto.id, progetto.autore_id, èAutore, utente])
+
+  // Il conto alla rovescia del limite «un commento al minuto»
+  useEffect(() => {
+    if (pausaCommenti <= 0) return undefined
+    const t = setInterval(() => setPausaCommenti((s) => Math.max(0, s - 1)), 1000)
+    return () => clearInterval(t)
+  }, [pausaCommenti])
+
+  // Contatori mostrati: quelli del database ± le azioni fatte in questa pagina
+  // (il like «iniziale» è già contato in like_count: non va contato due volte)
+  const likeMostrati = progetto.like_count - (miPiaceIniziale ? 1 : 0) + (miPiaceDb ? 1 : 0)
+  const conteggioCommenti = (progetto.commenti_count ?? 0) + deltaCommenti
+
+  // Like vero: alterna e tiene aggiornato il cuore
+  async function togglLike() {
+    if (!utente) {
+      setAvviso('Per mettere «mi piace» serve un account: accedi dal menu in alto.')
+      return
+    }
+    try {
+      const nuovo = await db.cambiaLike(progetto.id, utente.id)
+      setMiPiaceDb(nuovo)
+    } catch (e) {
+      setAvviso(e.message)
+    }
+  }
+
+  // Segui vero: alterna il follow dell'autore di questo progetto
+  async function togglSegui() {
+    if (!utente) {
+      setAvviso('Per seguire un creatore serve un account: accedi dal menu in alto.')
+      return
+    }
+    if (èAutore) return
+    try {
+      const nuovo = await db.cambiaSegui(progetto.autore_id, utente.id)
+      setSeguitoDb(nuovo)
+      setAvviso(
+        nuovo
+          ? `Ora segui @${progetto.autore?.username}: i suoi nuovi progetti compariranno nella home.`
+          : `Non segui più @${progetto.autore?.username}.`,
+      )
+    } catch (e) {
+      setAvviso(e.message)
+    }
+  }
+
+  // Pubblica un commento o una risposta; per i libri, in cima, anche il voto a stelle
+  async function inviaCommento(evento, parentId = null) {
+    evento.preventDefault()
+    const testo = (parentId ? testoRisposta : testoCommento).trim()
+    if (!testo || !utente) return
+    try {
+      setAttendoCommento(true)
+      const nuovo = await db.pubblicaCommento({
+        progettoId: progetto.id,
+        testo,
+        parentId,
+        voto: èLibro && !parentId ? voto || null : null,
+        idUtente: utente.id,
+      })
+      setCommenti((lista) =>
+        parentId
+          ? lista.map((c) =>
+              c.id === parentId ? { ...c, risposte: [...(c.risposte ?? []), nuovo] } : c,
+            )
+          : [...lista, nuovo],
+      )
+      setDeltaCommenti((d) => d + 1)
+      if (parentId) {
+        setRispostaA(null)
+        setTestoRisposta('')
+      } else {
+        setTestoCommento('')
+        setVoto(0)
+        setPausaCommenti(60) // limite: un commento al minuto
+      }
+    } catch (e) {
+      setAvviso(`Commento non inviato: ${e.message}`)
+    } finally {
+      setAttendoCommento(false)
+    }
+  }
+
+  // Elimina un commento (o una risposta) e lo toglie dall'albero locale
+  async function cancellaCommento(id) {
+    if (!window.confirm('Eliminare definitivamente questo commento?')) return
+    const bersaglio = commenti.find((c) => c.id === id)
+    const tolti = 1 + (bersaglio?.risposte?.length ?? 0) // le risposte spariscono insieme
+    try {
+      await db.eliminaCommento(id)
+      setCommenti((lista) =>
+        lista
+          .filter((c) => c.id !== id)
+          .map((c) => {
+            const rimaste = (c.risposte ?? []).filter((r) => r.id !== id)
+            return rimaste.length === (c.risposte ?? []).length ? c : { ...c, risposte: rimaste }
+          }),
+      )
+      setDeltaCommenti((d) => d - tolti)
+    } catch (e) {
+      setAvviso(`Eliminazione non riuscita: ${e.message}`)
+    }
+  }
 
   // Scarica il file dal bucket (con Supabase) o mostra il messaggio demo
   async function scaricaFile() {
@@ -345,28 +567,22 @@ function PaginaProgetto({ progetto }) {
                 di <strong className="font-medium text-foreground">@{progetto.autore?.username}</strong>
               </span>
             </Link>
-            <Bottone
-              dimensione="sm"
-              variante={seguito ? 'secondario' : 'predefinito'}
-              aria-pressed={seguito}
-              onClick={() => {
-                const diventaSeguito = !seguito
-                setSeguito(diventaSeguito)
-                if (diventaSeguito) {
-                  setAvviso(
-                    `Ora segui @${progetto.autore?.username} (demo): i follow veri arrivano nella Fase 3.`,
-                  )
-                }
-              }}
-            >
-              {seguito ? '✓ Segui già' : '+ Segui'}
-            </Bottone>
+            {!èAutore && (
+              <Bottone
+                dimensione="sm"
+                variante={seguitoDb ? 'secondario' : 'predefinito'}
+                aria-pressed={seguitoDb}
+                onClick={togglSegui}
+              >
+                <UserRoundPlus /> {seguitoDb ? '✓ Segui già' : '+ Segui'}
+              </Bottone>
+            )}
           </div>
 
           {/* Statistiche */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <Heart className="size-4" aria-hidden="true" /> {formattaNumero(progetto.like_count)}
+              <Heart className="size-4" aria-hidden="true" /> {formattaNumero(likeMostrati)}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Download className="size-4" aria-hidden="true" />{' '}
@@ -374,7 +590,7 @@ function PaginaProgetto({ progetto }) {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <MessageCircle className="size-4" aria-hidden="true" />{' '}
-              {formattaNumero(progetto.commenti_count)}
+              {formattaNumero(conteggioCommenti)}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Clock className="size-4" aria-hidden="true" /> aggiornato{' '}
@@ -427,19 +643,105 @@ function PaginaProgetto({ progetto }) {
             />
           </section>
 
-          {/* Commenti (in Fase 1 solo in lettura) */}
+          {/* Commenti e recensioni (Fase 3): form, risposte, stelle per i libri */}
           <section>
             <h2 className="mb-3 text-lg font-semibold">
-              {èLibro ? 'Recensioni' : 'Commenti'} ({progetto.commenti_count})
+              {èLibro ? 'Recensioni' : 'Commenti'} ({formattaNumero(conteggioCommenti)})
             </h2>
-            <div className="rounded-xl border border-dashed bg-muted/30 p-3 text-sm text-muted-foreground">
-              Scrivere {èLibro ? 'recensioni' : 'commenti'} richiede l'account: arriva nella{' '}
-              <strong>Fase 2</strong>, i commenti attivi nella <strong>Fase 3</strong>.
-            </div>
-            {progetto.commenti?.length > 0 && (
-              <ul className="mt-4 space-y-4">
-                {progetto.commenti.map((commento) => (
-                  <Commento key={commento.id} commento={commento} />
+
+            {utente ? (
+              <form
+                onSubmit={(e) => inviaCommento(e, null)}
+                className="mb-6 space-y-3 rounded-xl border bg-card p-4"
+              >
+                {èLibro && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground">Il tuo voto:</span>
+                    <SelettoreStelle valore={voto} onChange={setVoto} />
+                  </div>
+                )}
+                <textarea
+                  value={testoCommento}
+                  onChange={(e) => setTestoCommento(e.target.value)}
+                  rows={3}
+                  maxLength={2000}
+                  placeholder={èLibro ? 'Scrivi una recensione: cosa ti è piaciuto?' : 'Scrivi un commento…'}
+                  className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  required
+                  aria-label={èLibro ? 'La tua recensione' : 'Il tuo commento'}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    {pausaCommenti > 0
+                      ? `Potrai commentare di nuovo tra ${pausaCommenti} s.`
+                      : 'Un commento al minuto: anche il moderatore AI ringrazia.'}
+                  </p>
+                  <Bottone tipo="submit" dimensione="sm" disabled={attendoCommento || pausaCommenti > 0}>
+                    {attendoCommento ? 'Invio…' : 'Pubblica'}
+                  </Bottone>
+                </div>
+              </form>
+            ) : (
+              <div className="mb-6 rounded-xl border border-dashed bg-muted/30 p-3 text-sm text-muted-foreground">
+                <Link to="/accedi" className="font-medium text-foreground underline underline-offset-2">
+                  Accedi
+                </Link>{' '}
+                per {èLibro ? 'lasciare una recensione' : 'commentare'} e mettere «mi piace».
+              </div>
+            )}
+
+            {commenti.length > 0 && (
+              <ul className="space-y-4">
+                {commenti.map((commento) => (
+                  <Commento
+                    key={commento.id}
+                    commento={commento}
+                    utente={utente}
+                    èModeratore={èModeratore}
+                    suRispondi={
+                      utente
+                        ? () => {
+                            setRispostaA(commento.id)
+                            setTestoRisposta('')
+                          }
+                        : null
+                    }
+                    rispostaAperta={rispostaA === commento.id}
+                    suElimina={cancellaCommento}
+                    moduloRisposta={
+                      <form
+                        onSubmit={(e) => inviaCommento(e, commento.id)}
+                        className="space-y-2 rounded-lg border bg-muted/40 p-3"
+                      >
+                        <textarea
+                          value={testoRisposta}
+                          onChange={(e) => setTestoRisposta(e.target.value)}
+                          rows={2}
+                          maxLength={2000}
+                          placeholder={`Rispondi a ${commento.autore?.nome ?? '…'}…`}
+                          className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          required
+                          aria-label="La tua risposta"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <Bottone
+                            tipo="button"
+                            variante="fantasma"
+                            dimensione="sm"
+                            onClick={() => {
+                              setRispostaA(null)
+                              setTestoRisposta('')
+                            }}
+                          >
+                            Annulla
+                          </Bottone>
+                          <Bottone tipo="submit" dimensione="sm" disabled={attendoCommento}>
+                            {attendoCommento ? 'Invio…' : 'Rispondi'}
+                          </Bottone>
+                        </div>
+                      </form>
+                    }
+                  />
                 ))}
               </ul>
             )}
@@ -526,17 +828,17 @@ function PaginaProgetto({ progetto }) {
         </aside>
       </div>
 
-      {/* Pulsante «mi piace» flottante accanto all'header (demo, senza persistenza) */}
+      {/* Pulsante «mi piace» flottante, collegato al like vero del database */}
       <div className="fixed right-4 top-16 z-30 hidden md:block">
         <Bottone
           variante="contorno"
           dimensione="sm"
-          aria-pressed={miPiace}
+          aria-pressed={miPiaceDb}
           aria-label="Metti mi piace"
-          onClick={() => setMiPiace((v) => !v)}
+          onClick={togglLike}
         >
-          <Heart className={cn('size-4', miPiace && 'fill-rose-500 text-rose-500')} />
-          {formattaNumero(progetto.like_count + (miPiace ? 1 : 0))}
+          <Heart className={cn('size-4', miPiaceDb && 'fill-rose-500 text-rose-500')} />
+          {formattaNumero(likeMostrati)}
         </Bottone>
       </div>
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Flame, Sparkles, Users } from 'lucide-react'
 import * as db from '@/lib/db'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -7,6 +8,7 @@ import BannerInEvidenza from '@/components/BannerInEvidenza'
 import CardProgetto from '@/components/CardProgetto'
 import RigaOrizzontale from '@/components/RigaOrizzontale'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
+import { useAuth } from '@/context/AuthContext'
 import { usaTitoloPagina } from '@/lib/hooks'
 
 // Riga orizzontale di progetti, con messaggio se resta vuota dopo il filtro
@@ -33,6 +35,7 @@ function RigaProgetti({ titolo, icona, descrizione, lista }) {
 // HOME: banner in evidenza + righe Di tendenza, Novità, Dai creatori che segui
 export default function Home() {
   usaTitoloPagina('FreeHub — giochi, app e libri della community')
+  const { utente } = useAuth()
   const [dati, setDati] = useState(null)
   const [errore, setErrore] = useState(false)
   const [tentativo, setTentativo] = useState(0)
@@ -45,7 +48,8 @@ export default function Home() {
       db.progettiInEvidenza(4),
       db.diTendenza(10),
       db.novita(10),
-      db.daiCreatoriSeguiti(),
+      // I progetti di chi segui: solo con l'account, altrimenti riga con la nota
+      db.daiCreatoriSeguiti(utente?.id ?? null),
     ])
       .then(([inEvidenza, tendenza, novita, seguiti]) => {
         if (attivo) setDati({ inEvidenza, tendenza, novita, seguiti })
@@ -56,7 +60,7 @@ export default function Home() {
     return () => {
       attivo = false
     }
-  }, [tentativo])
+  }, [tentativo, utente?.id]) // si ricarica anche quando entri o esci dall'account
 
   // Applica il filtro per tipo scelto con le schede in alto
   const perTipo = (lista) => (tipo === 'tutti' ? lista : lista.filter((p) => p.tipo === tipo))
@@ -118,10 +122,26 @@ export default function Home() {
             icona={Users}
             descrizione="I nuovi progetti degli sviluppatori che segui."
           >
-            <div className="w-full rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-              Qui compariranno i progetti dei creatori che segui. L'account arriva nella{' '}
-              <strong>Fase 2</strong>, i follow nella <strong>Fase 3</strong>.
-            </div>
+            {!utente ? (
+              <div className="w-full rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                <Link to="/accedi" className="font-medium text-foreground underline underline-offset-2">
+                  Accedi
+                </Link>{' '}
+                e premi «Segui» sui profili che ti piacciono: i loro nuovi progetti compariranno qui.
+              </div>
+            ) : dati.seguiti.length === 0 ? (
+              <div className="w-full rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                Non segui ancora nessun creatore: apri un profilo e premi <strong>«Segui»</strong>.
+              </div>
+            ) : (
+              dati.seguiti.map((p) => (
+                <CardProgetto
+                  key={p.id}
+                  progetto={p}
+                  className="w-40 shrink-0 snap-start sm:w-48 md:w-52"
+                />
+              ))
+            )}
           </RigaOrizzontale>
         </>
       )}

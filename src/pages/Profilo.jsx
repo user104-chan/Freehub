@@ -18,6 +18,8 @@ export default function Profilo() {
   const [dati, setDati] = useState(undefined) // undefined = carica, null = non trovato
   const [errore, setErrore] = useState(false)
   const [tentativo, setTentativo] = useState(0)
+  const [statistiche, setStatistiche] = useState({ seguaci: 0, seguiti: 0, seguitoDaMe: false })
+  const [messaggio, setMessaggio] = useState(null)
 
   useEffect(() => {
     let attivo = true
@@ -34,6 +36,42 @@ export default function Profilo() {
       attivo = false
     }
   }, [username, tentativo])
+
+  // Contatori dei follow del profilo (seguaci, seguiti, se lo segui già)
+  const idPersona = dati?.persona?.id
+  useEffect(() => {
+    if (!idPersona) return undefined
+    let attivo = true
+    db.statisticheSeguito(idPersona, utente?.id ?? null)
+      .then((s) => {
+        if (attivo) setStatistiche(s)
+      })
+      .catch(() => {
+        if (attivo) setStatistiche({ seguaci: 0, seguiti: 0, seguitoDaMe: false })
+      })
+    return () => {
+      attivo = false
+    }
+  }, [idPersona, utente?.id])
+
+  // Segue o smette di seguire questa persona
+  async function togglSegui() {
+    if (!utente) {
+      setMessaggio('Per seguire un creatore serve un account: accedi dal menu in alto.')
+      return
+    }
+    try {
+      const nuovo = await db.cambiaSegui(idPersona, utente.id)
+      setStatistiche((s) => ({
+        ...s,
+        seguitoDaMe: nuovo,
+        seguaci: Math.max(0, s.seguaci + (nuovo ? 1 : -1)),
+      }))
+      setMessaggio(null)
+    } catch (e) {
+      setMessaggio(e.message)
+    }
+  }
 
   usaTitoloPagina(dati?.persona ? `${dati.persona.nome} (@${dati.persona.username}) · FreeHub` : 'FreeHub')
 
@@ -79,19 +117,28 @@ export default function Profilo() {
           ) : (
             <Bottone
               dimensione="sm"
-              onClick={() => {}}
-              title="I follow veri arrivano nella Fase 3"
+              variante={statistiche.seguitoDaMe ? 'secondario' : 'predefinito'}
+              aria-pressed={statistiche.seguitoDaMe}
+              onClick={togglSegui}
             >
-              <UserRoundPlus /> Segui
+              <UserRoundPlus /> {statistiche.seguitoDaMe ? '✓ Segui già' : '+ Segui'}
             </Bottone>
           )}
         </div>
       </section>
 
-      {/* Seguaci: contatore vero dalla Fase 3 */}
+      {/* Seguaci e seguiti, contati dal database */}
       <p className="text-sm text-muted-foreground">
-        0 seguaci — i follow arrivano nella <strong>Fase 3</strong>.
+        <strong className="font-medium text-foreground">{statistiche.seguaci}</strong>{' '}
+        {statistiche.seguaci === 1 ? 'seguace' : 'seguaci'} ·{' '}
+        <strong className="font-medium text-foreground">{statistiche.seguiti}</strong>{' '}
+        {statistiche.seguiti === 1 ? 'seguito' : 'seguiti'}
       </p>
+      {messaggio && (
+        <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+          {messaggio}
+        </p>
+      )}
 
       {/* Progetti pubblicati */}
       <section className="space-y-4">

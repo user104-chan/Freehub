@@ -4,6 +4,7 @@ import {
   BookOpen,
   Compass,
   Gamepad2,
+  Heart,
   Hexagon,
   LogOut,
   Moon,
@@ -124,6 +125,9 @@ function Intestazione() {
                   <MenuItem onSelect={() => naviga(`/u/${profilo?.username ?? ''}`)}>
                     <UserRound /> Il tuo profilo
                   </MenuItem>
+                  <MenuItem onSelect={() => naviga('/preferiti')}>
+                    <Heart /> Preferiti
+                  </MenuItem>
                   <MenuItem onSelect={() => naviga('/impostazioni')}>
                     <Settings /> Impostazioni
                   </MenuItem>
@@ -179,8 +183,8 @@ function Piede() {
   return (
     <footer className="border-t py-6">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-1 px-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <p>FreeHub v0.1.0 — Fase 1 «Catalogo», con dati di esempio.</p>
-        <p>Open source, licenza MIT. Prossima tappa: account e pubblicazione.</p>
+        <p>FreeHub v0.1.0 — community attiva: like, commenti, recensioni e Segui.</p>
+        <p>Open source, licenza MIT. Prossima tappa: lettore di libri e giochi web.</p>
       </div>
     </footer>
   )

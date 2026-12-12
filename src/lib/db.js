@@ -257,12 +257,6 @@ export async function novita(limite = 10) {
   return tutti.slice(0, limite)
 }
 
-/** Riga «Dai creatori che segui»: si riempirà con i follow (Fase 3). */
-export async function daiCreatoriSeguiti() {
-  await attendi()
-  return []
-}
-
 /** Un singolo progetto col suo slug; null se non esiste o non è visibile. */
 export async function progettoPerSlug(slug) {
   if (DEMO) {
@@ -485,4 +479,199 @@ export async function incrementaDownload(id) {
   }
   const { error } = await supabase.rpc('incrementa_download', { p_id: id })
   if (error) throw new Error(messaggioErrore(error))
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   COMMUNITY (Fase 3) — like, commenti/recensioni, follow, preferiti.
+   Il conteggio dei like e dei commenti si aggiorna da solo: su Supabase
+   con i trigger di schema.sql, su MongoDB con $inc dentro l'API.
+   ════════════════════════════════════════════════════════════════════ */
+
+/** Mette o toglie il «mi piace». Restituisce il NUOVO stato (true = piace). */
+export async function cambiaLike(idProgetto, idUtente) {
+  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    const risposta = await richiestaMongo(`/projects/${encodeURIComponent(idProgetto)}/like`, {
+      method: 'POST',
+    })
+    return Boolean(risposta.mi_piace)
+  }
+  // C'è già il like? Lo tolgo. Altrimenti lo metto.
+  const { data: esistente } = await supabase
+    .from('likes')
+    .select('user_id')
+    .eq('user_id', idUtente)
+    .eq('project_id', idProgetto)
+    .maybeSingle()
+  if (esistente) {
+    const { error } = await supabase
+      .from('likes')
+      .delete()
+      .eq('user_id', idUtente)
+      .eq('project_id', idProgetto)
+    if (error) throw new Error(messaggioErrore(error))
+    return false
+  }
+  const { error } = await supabase
+    .from('likes')
+    .insert({ user_id: idUtente, project_id: idProgetto })
+  if (error) throw new Error(messaggioErrore(error))
+  return true
+}
+
+/** Il progetto piace a questo utente? (per colorare il cuore all'apertura) */
+export async function likeMio(idProgetto, idUtente) {
+  if (DEMO || !idUtente) return false
+  if (MONGODB) {
+    const risposta = await richiestaMongo(`/projects/${encodeURIComponent(idProgetto)}/like`)
+    return Boolean(risposta.mi_piace)
+  }
+  const { data } = await supabase
+    .from('likes')
+    .select('user_id')
+    .eq('user_id', idUtente)
+    .eq('project_id', idProgetto)
+    .maybeSingle()
+  return Boolean(data)
+}
+
+/** I progetti a cui l'utente ha messo «mi piace» (pagina Preferiti). */
+export async function elencoPreferiti(idUtente) {
+  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    const righe = await richiestaMongo('/likes/miei')
+    return righe.map(elaboraProgetto)
+  }
+  // Su Supabase i like e i progetti si leggono insieme con un select annidato
+  const { data, error } = await supabase
+    .from('likes')
+    .select('progetto:projects(*, autore:profiles(*))')
+    .eq('user_id', idUtente)
+    .order('creato_il', { ascending: false })
+    .limit(100)
+  if (error) throw new Error(messaggioErrore(error))
+  return (data ?? []).map((r) => elaboraProgetto(r.progetto)).filter(Boolean)
+}
+
+/** Pubblica un commento (o una risposta, con parentId).
+ *  Per i libri, con «voto» (1–5) il commento diventa una recensione. */
+export async function pubblicaCommento({ progettoId, testo, parentId = null, voto = null, idUtente }) {
+  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    const riga = await richiestaMongo(`/projects/${encodeURIComponent(progettoId)}/comments`, {
+      method: 'POST',
+      body: { testo, parent_id: parentId, voto },
+    })
+    return { ...riga, autore: personaDaProfilo(riga.autore), risposte: [] }
+  }
+  const { data, error } = await supabase
+    .from('comments')
+    .insert({ project_id: progettoId, testo, parent_id: parentId, voto, user_id: idUtente })
+    .select('*, autore:profiles(*)')
+    .single()
+  if (error) throw new Error(messaggioErrore(error))
+  return { ...data, autore: personaDaProfilo(data.autore), risposte: [] }
+}
+
+/** Elimina un commento (il proprio; i moderatori possono eliminare qualunque). */
+export async function eliminaCommento(id) {
+  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    await richiestaMongo(`/comments/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    return
+  }
+  const { error } = await supabase.from('comments').delete().eq('id', id)
+  if (error) throw new Error(messaggioErrore(error))
+}
+
+/** Segue o smette di seguire un creatore. Restituisce il NUOVO stato. */
+export async function cambiaSegui(idPersona, idFollower) {
+  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    const risposta = await richiestaMongo(`/users/${encodeURIComponent(idPersona)}/follow`, {
+      method: 'POST',
+    })
+    return Boolean(risposta.seguito)
+  }
+  // Già seguito? Smetti. Altrimenti inizia a seguire.
+  const { data: esistente } = await supabase
+    .from('follows')
+    .select('follower_id')
+    .eq('follower_id', idFollower)
+    .eq('seguito_id', idPersona)
+    .maybeSingle()
+  if (esistente) {
+    const { error } = await supabase
+      .from('follows')
+      .delete()
+      .eq('follower_id', idFollower)
+      .eq('seguito_id', idPersona)
+    if (error) throw new Error(messaggioErrore(error))
+    return false
+  }
+  const { error } = await supabase
+    .from('follows')
+    .insert({ follower_id: idFollower, seguito_id: idPersona })
+  if (error) throw new Error(messaggioErrore(error))
+  return true
+}
+
+/** Contatori del profilo: quanti seguaci, quanti seguiti, e se lo segui già. */
+export async function statisticheSeguito(idPersona, idUtenteCorrente = null) {
+  if (DEMO) {
+    await attendi(30)
+    return { seguaci: 0, seguiti: 0, seguitoDaMe: false }
+  }
+  if (MONGODB) {
+    return richiestaMongo(`/users/${encodeURIComponent(idPersona)}/follow-stats`)
+  }
+  const { count: seguaci } = await supabase
+    .from('follows')
+    .select('*', { count: 'exact', head: true })
+    .eq('seguito_id', idPersona)
+  const { count: seguiti } = await supabase
+    .from('follows')
+    .select('*', { count: 'exact', head: true })
+    .eq('follower_id', idPersona)
+  let seguitoDaMe = false
+  if (idUtenteCorrente) {
+    const { data } = await supabase
+      .from('follows')
+      .select('follower_id')
+      .eq('follower_id', idUtenteCorrente)
+      .eq('seguito_id', idPersona)
+      .maybeSingle()
+    seguitoDaMe = Boolean(data)
+  }
+  return { seguaci: seguaci ?? 0, seguiti: seguiti ?? 0, seguitoDaMe }
+}
+
+/** Riga «Dai creatori che segui»: i nuovi progetti di chi segui, dal più recente.
+ *  Senza utente (o in demo) resta una lista vuota: la home mostra una nota. */
+export async function daiCreatoriSeguiti(idFollower = null) {
+  if (DEMO || !idFollower) {
+    await attendi()
+    return []
+  }
+  if (MONGODB) {
+    const righe = await richiestaMongo('/feed/seguiti')
+    return righe.map(elaboraProgetto)
+  }
+  // Gli id delle persone seguite, poi i loro progetti approvati più recenti
+  const { data: follow, error: erroreFollow } = await supabase
+    .from('follows')
+    .select('seguito_id')
+    .eq('follower_id', idFollower)
+  if (erroreFollow) throw new Error(messaggioErrore(erroreFollow))
+  const idSeguiti = (follow ?? []).map((f) => f.seguito_id)
+  if (idSeguiti.length === 0) return []
+  const { data, error } = await supabase
+    .from('projects')
+    .select('*, autore:profiles(*)')
+    .in('autore_id', idSeguiti)
+    .eq('stato', 'approvato')
+    .order('creato_il', { ascending: false })
+    .limit(10)
+  if (error) throw new Error(messaggioErrore(error))
+  return (data ?? []).map(elaboraProgetto)
 }

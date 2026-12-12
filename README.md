@@ -2,7 +2,7 @@
 
 Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li installano (o li leggono nel browser) e interagiscono con like, commenti e «Segui». Gratis e open source.
 
-> **Stato: Fase 2 — «Account e pubblicazione» completata.** Il catalogo funziona anche senza configurazione (modalità demo); con Supabase configurato arrivano registrazione, profili, pubblicazione dei file con stato «in attesa» e approvazione da `/admin`.
+> **Stato: Fase 3 — «Community e feed» completata.** Like veri, commenti con risposte, recensioni a stelle per i libri, «Segui», pagina Preferiti e riga home «Dai creatori che segui». Il catalogo funziona anche senza configurazione (modalità demo); con MongoDB + Supabase configurati tutto viene salvato nei rispettivi account.
 
 ## Fasi del progetto
 
@@ -10,7 +10,7 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 | --- | --- | --- |
 | 1 | Catalogo: Home, Esplora, Giochi/App/Libri, pagina progetto (dati di esempio) | ✅ |
 | 2 | Account e pubblicazione: registrazione/login, profili, caricamento file, approvazione da `/admin` | ✅ |
-| 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ⏳ prossima |
+| 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ✅ |
 | 4 | Lettore EPUB/PDF, giochi web in iframe sandbox, PWA | ⏳ |
 | 5 | Moderazione AI e pannello admin (il pannello manuale esiste già) | ⏳ |
 | 6 | Extra: «Per te», statistiche, notifiche, scansione ClamAV | ⏳ |
@@ -66,6 +66,14 @@ La stringa Atlas resta solo nel processo Node: non usare `VITE_MONGODB_URI` e no
 - Ogni progetto nasce **«in attesa»**: l'autore lo vede con un banner giallo, il catalogo no. Un moderatore lo approva (o lo nasconde/elimina) da **/admin**.
 - I file vivono nel bucket **freehub**: ogni utente può scrivere solo nella propria cartella (regole sul bucket dentro `schema.sql`).
 
+### Come funziona la community
+
+- **Like**: uno per utente per progetto (vincolo nel database); il contatore si aggiorna da solo e il progetto finisce nei tuoi **Preferiti** (`/preferiti`, nel menu account).
+- **Commenti e risposte**: si risponde solo ai commenti di primo livello; l'autore (o un moderatore) può eliminare il proprio commento, e le risposte spariscono insieme.
+- **Recensioni**: sui libri il commento diventa una recensione con voto a stelle 1–5.
+- **Segui**: dal profilo o dalla pagina di un progetto; la home mostra «Dai creatori che segui» con i loro nuovi progetti.
+- **Limite anti-spam**: un commento al minuto per utente, controllato sia nel browser sia nell'API (le API rispondono «Rallenta…» oltre il limite).
+
 ## Archivio file: Supabase Storage oggi, Cloudflare R2 domani
 
 - **Predefinito (`VITE_ARCHIVIO=supabase`)**: bucket pubblico «freehub» su Supabase Storage — subito funzionante, zero configurazioni extra.
@@ -109,7 +117,7 @@ FreeHub/
 │   │   ├── ui/                 Componenti stile shadcn/ui su Radix
 │   │   └── …                   Copertina, CardProgetto, banner, chips…
 │   └── pages/                  Home, Esplora, ListaTipo, Progetto, Accedi, Pubblica,
-│                               Admin, Profilo, Impostazioni, InArrivo, NonTrovata
+│                               Admin, Profilo, Preferiti, Impostazioni, InArrivo, NonTrovata
 ├── .env.example                Modello delle variabili d'ambiente
 └── LICENSE                     Licenza MIT
 ```

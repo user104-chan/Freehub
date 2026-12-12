@@ -243,6 +243,7 @@ app.delete('/api/projects/:id', routeProtetta(async (req, res) => {
   const db = database()
   await progetti.deleteOne({ id: progetto.id })
   await db.collection('comments').deleteMany({ project_id: progetto.id })
+  await db.collection('likes').deleteMany({ project_id: progetto.id })
   res.json({ ok: true })
 }))
 
@@ -293,6 +294,190 @@ app.post('/api/projects/:id/download', endpoint(async (req, res) => {
   res.json({ ok: true })
 }))
 
+/* ── Community (Fase 3): like, commenti/recensioni, follow, preferiti ──
+   I contatori like_count e commenti_count vengono aggiornati qui a mano:
+   MongoDB non ha i trigger che in Supabase fanno il lavoro da soli. */
+
+// Limite anti-spam semplice: un commento al minuto per utente (in memoria,
+// vale per questo processo: sufficiente per un'istanza singola dell'API).
+const ultimoCommentoPerUtente = new Map()
+
+// Mette o toglie il «mi piace». Restituisce il nuovo stato e il contatore.
+app.post('/api/projects/:id/like', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
+  const db = database()
+  const chiave = { user_id: req.account.id, project_id: req.params.id }
+  const presente = await db.collection('likes').findOne(chiave, { projection: { _id: 1 } })
+
+  if (presente) {
+    await db.collection('likes').deleteOne(chiave)
+  } else {
+    await db.collection('likes').insertOne({ ...chiave, creato_il: new Date() })
+  }
+  const progetto = await db.collection('projects').findOneAndUpdate(
+    { id: req.params.id },
+    { $inc: { like_count: presente ? -1 : 1 } },
+    { returnDocument: 'after', projection: { like_count: 1 } },
+  )
+  if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
+  res.json({ mi_piace: !presente, like_count: progetto.like_count ?? 0 })
+}))
+
+// Il progetto piace all'utente corrente? (per colorare il cuore)
+app.get('/api/projects/:id/like', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
+  const presente = await database().collection('likes').findOne(
+    { user_id: req.account.id, project_id: req.params.id },
+    { projection: { _id: 1 } },
+  )
+  res.json({ mi_piace: Boolean(presente) })
+}))
+
+// I progetti a cui l'utente ha messo «mi piace» (pagina Preferiti),
+// nell'ordine in cui li ha messi (dal più recente).
+app.get('/api/likes/miei', routeProtetta(async (req, res) => {
+  const preferiti = await database().collection('likes')
+    .find({ user_id: req.account.id })
+    .sort({ creato_il: -1 })
+    .limit(200)
+    .toArray()
+  const ids = preferiti.map((l) => l.project_id)
+  if (ids.length === 0) return res.json([])
+
+  const trovati = await database().collection('projects')
+    .find({ id: { $in: ids }, stato: 'approvato' })
+    .toArray()
+  const perId = new Map(trovati.map((p) => [p.id, p]))
+  const inOrdine = ids.map((id) => perId.get(id)).filter(Boolean).map(proiezione)
+  res.json(await conAutori(inOrdine))
+}))
+
+// Pubblica un commento (o una risposta, se c'è parent_id).
+// Per i libri «voto» (1–5) trasforma il commento in una recensione.
+app.post('/api/projects/:id/comments', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
+  const testo = typeof req.body?.testo === 'string' ? req.body.testo.trim() : ''
+  const parent_id = req.body?.parent_id ?? null
+  const voto = req.body?.voto ?? null
+
+  if (!testo || testo.length > 2000) {
+    throw erroreHttp(400, 'Il commento deve avere da 1 a 2000 caratteri.')
+  }
+  if (voto != null && !(Number.isInteger(voto) && voto >= 1 && voto <= 5)) {
+    throw erroreHttp(400, 'Il voto deve essere da 1 a 5 stelle.')
+  }
+  const ultimo = ultimoCommentoPerUtente.get(req.account.id) ?? 0
+  if (Date.now() - ultimo < 60_000) {
+    throw erroreHttp(429, 'Rallenta: puoi scrivere un commento al minuto.')
+  }
+
+  const db = database()
+  const progetto = await db.collection('projects')
+    .findOne({ id: req.params.id }, { projection: { id: 1 } })
+  if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
+
+  // Le risposte valgono solo se il commento padre esiste sullo stesso progetto
+  let padreValido = null
+  if (parent_id && idValido(parent_id)) {
+    padreValido = await db.collection('comments')
+      .findOne({ id: parent_id, project_id: progetto.id }, { projection: { _id: 1 } })
+  }
+  if (parent_id && !padreValido) throw erroreHttp(400, 'Il commento a cui rispondere non esiste.')
+
+  const commento = {
+    id: randomUUID(),
+    project_id: progetto.id,
+    user_id: req.account.id,
+    testo,
+    parent_id: padreValido ? parent_id : null,
+    voto,
+    nascosto: false,
+    creato_il: new Date(),
+  }
+  ultimoCommentoPerUtente.set(req.account.id, Date.now())
+  await db.collection('comments').insertOne(commento)
+  await db.collection('projects')
+    .updateOne({ id: progetto.id }, { $inc: { commenti_count: 1 } })
+
+  const [conAutore] = await conAutori([proiezione(commento)])
+  res.status(201).json(conAutore)
+}))
+
+// Elimina un commento: il suo autore, oppure un moderatore/admin.
+// Le risposte dirette vengono eliminate insieme (cascade manuale).
+app.delete('/api/comments/:id', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Commento non valido.')
+  const commenti = database().collection('comments')
+  const commento = await commenti.findOne({ id: req.params.id })
+  if (!commento) throw erroreHttp(404, 'Commento non trovato.')
+  if (commento.user_id !== req.account.id && !['moderatore', 'admin'].includes(req.account.ruolo)) {
+    throw erroreHttp(403, 'Puoi eliminare solo i tuoi commenti.')
+  }
+
+  const figli = await commenti.countDocuments({ parent_id: commento.id })
+  await commenti.deleteMany({ $or: [{ id: commento.id }, { parent_id: commento.id }] })
+  await database().collection('projects')
+    .updateOne({ id: commento.project_id }, { $inc: { commenti_count: -(1 + figli) } })
+  res.json({ ok: true })
+}))
+
+// Segue o smette di seguire un creatore. Restituisce il nuovo stato e i seguaci.
+app.post('/api/users/:id/follow', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Profilo non valido.')
+  if (req.params.id === req.account.id) throw erroreHttp(400, 'Non puoi seguire te stesso.')
+  const follows = database().collection('follows')
+  const chiave = { follower_id: req.account.id, seguito_id: req.params.id }
+
+  const presente = await follows.findOne(chiave, { projection: { _id: 1 } })
+  if (presente) {
+    await follows.deleteOne(chiave)
+  } else {
+    await follows.insertOne({ ...chiave, creato_il: new Date() })
+  }
+  const seguaci = await follows.countDocuments({ seguito_id: req.params.id })
+  res.json({ seguito: !presente, seguaci })
+}))
+
+// Contatori del profilo: seguaci, seguiti e se lo segue già chi chiede.
+app.get('/api/users/:id/follow-stats', endpoint(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Profilo non valido.')
+  const follows = database().collection('follows')
+  const [seguaci, seguiti] = await Promise.all([
+    follows.countDocuments({ seguito_id: req.params.id }),
+    follows.countDocuments({ follower_id: req.params.id }),
+  ])
+
+  // Se c'è un token valido, diciamo anche se l'utente segue già questa persona
+  let seguitoDaMe = false
+  const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]
+  if (token && supabasePubblico) {
+    const { data } = await supabasePubblico.auth.getUser(token)
+    if (data?.user) {
+      seguitoDaMe = Boolean(await follows.findOne(
+        { follower_id: data.user.id, seguito_id: req.params.id },
+        { projection: { _id: 1 } },
+      ))
+    }
+  }
+  res.json({ seguaci, seguiti, seguitoDaMe })
+}))
+
+// Feed «Dai creatori che segui»: i nuovi progetti di chi segui, dal più recente.
+app.get('/api/feed/seguiti', routeProtetta(async (req, res) => {
+  const seguiti = await database().collection('follows')
+    .find({ follower_id: req.account.id }, { projection: { seguito_id: 1 } })
+    .toArray()
+  const ids = seguiti.map((f) => f.seguito_id)
+  if (ids.length === 0) return res.json([])
+
+  const righe = await database().collection('projects')
+    .find({ autore_id: { $in: ids }, stato: 'approvato' })
+    .sort({ creato_il: -1 })
+    .limit(10)
+    .toArray()
+  res.json(await conAutori(righe.map(proiezione)))
+}))
+
 app.use((errore, _req, res, _next) => {
   const status = Number.isInteger(errore.status) ? errore.status : 500
   if (status >= 500) console.error(errore)
@@ -311,6 +496,12 @@ async function avvia() {
       db.collection('projects').createIndex({ stato: 1, creato_il: -1 }),
       db.collection('projects').createIndex({ autore_id: 1, stato: 1 }),
       db.collection('comments').createIndex({ project_id: 1, creato_il: 1 }),
+      db.collection('comments').createIndex({ id: 1 }, { unique: true }),
+      db.collection('comments').createIndex({ parent_id: 1 }),
+      db.collection('likes').createIndex({ user_id: 1, project_id: 1 }, { unique: true }),
+      db.collection('likes').createIndex({ user_id: 1, creato_il: -1 }),
+      db.collection('follows').createIndex({ follower_id: 1, seguito_id: 1 }, { unique: true }),
+      db.collection('follows').createIndex({ seguito_id: 1 }),
       db.collection('reports').createIndex({ id: 1 }, { unique: true }),
     ])
     console.log(`MongoDB collegato al database "${nomeDatabase}".`)

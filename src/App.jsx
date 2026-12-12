@@ -10,6 +10,7 @@ import Pubblica from '@/pages/Pubblica'
 import Admin from '@/pages/Admin'
 import Profilo from '@/pages/Profilo'
 import Impostazioni from '@/pages/Impostazioni'
+import Preferiti from '@/pages/Preferiti'
 import InArrivo from '@/pages/InArrivo'
 import NonTrovata from '@/pages/NonTrovata'
 
@@ -44,17 +45,10 @@ export default function App() {
         <Route path="/u/:username" element={<Profilo />} />
         <Route path="/impostazioni" element={<Impostazioni />} />
 
+        {/* Fase 3 — Community e feed */}
+        <Route path="/preferiti" element={<Preferiti />} />
+
         {/* Fasi successive — per ora un biglietto «in arrivo» */}
-        <Route
-          path="/preferiti"
-          element={
-            <InArrivo
-              titolo="I tuoi preferiti"
-              fase={3}
-              testo="Tutti i progetti a cui hai messo «mi piace»."
-            />
-          }
-        />
         <Route
           path="/libreria"
           element={
