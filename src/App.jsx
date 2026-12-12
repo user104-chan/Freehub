@@ -11,6 +11,8 @@ import Admin from '@/pages/Admin'
 import Profilo from '@/pages/Profilo'
 import Impostazioni from '@/pages/Impostazioni'
 import Preferiti from '@/pages/Preferiti'
+import Leggi from '@/pages/Leggi'
+import Gioca from '@/pages/Gioca'
 import InArrivo from '@/pages/InArrivo'
 import NonTrovata from '@/pages/NonTrovata'
 
@@ -48,6 +50,10 @@ export default function App() {
         {/* Fase 3 — Community e feed */}
         <Route path="/preferiti" element={<Preferiti />} />
 
+        {/* Fase 4 — Lettore e giochi web */}
+        <Route path="/leggi/:slug" element={<Leggi />} />
+        <Route path="/gioca/:slug" element={<Gioca />} />
+
         {/* Fasi successive — per ora un biglietto «in arrivo» */}
         <Route
           path="/libreria"
@@ -56,26 +62,6 @@ export default function App() {
               titolo="La tua libreria"
               fase={4}
               testo="I libri salvati, quello che stai leggendo e quelli finiti."
-            />
-          }
-        />
-        <Route
-          path="/leggi/:slug"
-          element={
-            <InArrivo
-              titolo="Lettore di libri"
-              fase={4}
-              testo="Lettura nel browser con segnalibri, evidenziazioni e ripresa da dove eri rimasto."
-            />
-          }
-        />
-        <Route
-          path="/gioca/:slug"
-          element={
-            <InArrivo
-              titolo="Gioca nel browser"
-              fase={4}
-              testo="Giochi e app web dentro un iframe protetto con sandbox."
             />
           }
         />

@@ -244,6 +244,7 @@ app.delete('/api/projects/:id', routeProtetta(async (req, res) => {
   await progetti.deleteOne({ id: progetto.id })
   await db.collection('comments').deleteMany({ project_id: progetto.id })
   await db.collection('likes').deleteMany({ project_id: progetto.id })
+  await db.collection('reading').deleteMany({ project_id: progetto.id })
   res.json({ ok: true })
 }))
 
@@ -478,6 +479,38 @@ app.get('/api/feed/seguiti', routeProtetta(async (req, res) => {
   res.json(await conAutori(righe.map(proiezione)))
 }))
 
+/* ── Libreria di lettura (Fase 4): ripresa e segnalibri, un record per libro ── */
+
+// Riprende la lettura: posizione (CFI, pagina o percento) e segnalibri salvati.
+app.get('/api/reading/:projectId', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.projectId)) throw erroreHttp(400, 'Progetto non valido.')
+  const lettura = await database().collection('reading').findOne(
+    { user_id: req.account.id, project_id: req.params.projectId },
+    { projection: { _id: 0, posizione: 1, segnalibri: 1 } },
+  )
+  res.json(lettura ?? null)
+}))
+
+// Salva (o aggiorna) posizione e segnalibri del libro corrente.
+app.put('/api/reading/:projectId', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.projectId)) throw erroreHttp(400, 'Progetto non valido.')
+  const { posizione = null, segnalibri = [] } = req.body ?? {}
+  if (!Array.isArray(segnalibri)) throw erroreHttp(400, 'Segnalibri non validi.')
+
+  await database().collection('reading').updateOne(
+    { user_id: req.account.id, project_id: req.params.projectId },
+    {
+      $set: {
+        posizione: typeof posizione === 'string' ? posizione.slice(0, 2000) : posizione,
+        segnalibri,
+        aggiornato_il: new Date(),
+      },
+    },
+    { upsert: true },
+  )
+  res.json({ ok: true })
+}))
+
 app.use((errore, _req, res, _next) => {
   const status = Number.isInteger(errore.status) ? errore.status : 500
   if (status >= 500) console.error(errore)
@@ -502,6 +535,7 @@ async function avvia() {
       db.collection('likes').createIndex({ user_id: 1, creato_il: -1 }),
       db.collection('follows').createIndex({ follower_id: 1, seguito_id: 1 }, { unique: true }),
       db.collection('follows').createIndex({ seguito_id: 1 }),
+      db.collection('reading').createIndex({ user_id: 1, project_id: 1 }, { unique: true }),
       db.collection('reports').createIndex({ id: 1 }, { unique: true }),
     ])
     console.log(`MongoDB collegato al database "${nomeDatabase}".`)

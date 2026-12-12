@@ -675,3 +675,50 @@ export async function daiCreatoriSeguiti(idFollower = null) {
   if (error) throw new Error(messaggioErrore(error))
   return (data ?? []).map(elaboraProgetto)
 }
+
+/* ════════════════════════════════════════════════════════════════════
+   LETTURA DEI LIBRI (Fase 4) — ripresa dall'ultima pagina e segnalibri,
+   salvati nell'account (tabella «reading» / collezione «reading»).
+   In demo, o senza account, si salta in silenzio: si può comunque leggere.
+   ════════════════════════════════════════════════════════════════════ */
+
+/** Riprende una lettura: { posizione, segnalibri } oppure null se mai aperta. */
+export async function leggiLettura(idProgetto, idUtente) {
+  if (DEMO || !idUtente) {
+    await attendi(30)
+    return null
+  }
+  if (MONGODB) {
+    return richiestaMongo(`/reading/${encodeURIComponent(idProgetto)}`)
+  }
+  const { data, error } = await supabase
+    .from('reading')
+    .select('posizione, segnalibri')
+    .eq('user_id', idUtente)
+    .eq('project_id', idProgetto)
+    .maybeSingle()
+  if (error) throw new Error(messaggioErrore(error))
+  return data ?? null
+}
+
+/** Salva posizione e segnalibri della lettura corrente (crea o aggiorna). */
+export async function salvaLettura(idProgetto, idUtente, posizione, segnalibri) {
+  if (DEMO || !idUtente) return
+  if (MONGODB) {
+    await richiestaMongo(`/reading/${encodeURIComponent(idProgetto)}`, {
+      method: 'PUT',
+      body: { posizione, segnalibri },
+    })
+    return
+  }
+  const { error } = await supabase
+    .from('reading')
+    .upsert({
+      user_id: idUtente,
+      project_id: idProgetto,
+      posizione,
+      segnalibri,
+      aggiornato_il: new Date().toISOString(),
+    })
+  if (error) throw new Error(messaggioErrore(error))
+}

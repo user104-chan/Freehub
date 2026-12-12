@@ -2,7 +2,7 @@
 
 Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li installano (o li leggono nel browser) e interagiscono con like, commenti e «Segui». Gratis e open source.
 
-> **Stato: Fase 3 — «Community e feed» completata.** Like veri, commenti con risposte, recensioni a stelle per i libri, «Segui», pagina Preferiti e riga home «Dai creatori che segui». Il catalogo funziona anche senza configurazione (modalità demo); con MongoDB + Supabase configurati tutto viene salvato nei rispettivi account.
+> **Stato: Fase 4 — «Lettore e giochi web» completata.** Lettore EPUB/PDF/TXT con segnalibri, evidenziazioni e ripresa (`/leggi/:slug`), giochi e app web in iframe sandbox (`/gioca/:slug`), installazione come PWA. Le fasi 1–3 (catalogo, account, community) sono attive: vedi tabella qui sotto.
 
 ## Fasi del progetto
 
@@ -11,7 +11,7 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 | 1 | Catalogo: Home, Esplora, Giochi/App/Libri, pagina progetto (dati di esempio) | ✅ |
 | 2 | Account e pubblicazione: registrazione/login, profili, caricamento file, approvazione da `/admin` | ✅ |
 | 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ✅ |
-| 4 | Lettore EPUB/PDF, giochi web in iframe sandbox, PWA | ⏳ |
+| 4 | Lettore EPUB/PDF, giochi web in iframe sandbox, PWA | ✅ |
 | 5 | Moderazione AI e pannello admin (il pannello manuale esiste già) | ⏳ |
 | 6 | Extra: «Per te», statistiche, notifiche, scansione ClamAV | ⏳ |
 
@@ -73,6 +73,14 @@ La stringa Atlas resta solo nel processo Node: non usare `VITE_MONGODB_URI` e no
 - **Recensioni**: sui libri il commento diventa una recensione con voto a stelle 1–5.
 - **Segui**: dal profilo o dalla pagina di un progetto; la home mostra «Dai creatori che segui» con i loro nuovi progetti.
 - **Limite anti-spam**: un commento al minuto per utente, controllato sia nel browser sia nell'API (le API rispondono «Rallenta…» oltre il limite).
+
+### Lettore di libri, giochi web e PWA
+
+- **`/leggi/:slug`** (pulsante «Leggi online»): lettore a schermo (quasi) intero con EPUB (epub.js), PDF (PDF.js) e TXT. Grandezza del testo regolabile, tema chiaro/scuro, **segnalibri** (🔖 nella barra), **evidenziazioni** selezionando del testo negli EPUB e **ripresa automatica** dall'ultima posizione, tutto salvato nell'account (tabella `reading` su Supabase, collezione `reading` su MongoDB).
+- **`/gioca/:slug`** (pulsante «Gioca nel browser»): il file HTML autonomo del progetto gira in un `iframe` con `sandbox="allow-scripts allow-pointer-lock allow-fullscreen"` — senza `allow-same-origin`, quindi il gioco non può leggere i dati del sito. Ricarica e schermo intero nella barra.
+- **Demo senza setup**: senza chiavi configurate, «Leggi online» apre `public/esempi/libro-demo.pdf` e «Gioca» apre `public/esempi/gioco-demo.html` (un mini-gioco di reazione), così si provano lettore e sandbox anche in modalità demo.
+- **PWA**: il sito si installa come app (manifest + service worker in `public/`). Le pagine visitate restano apribili offline; l'API e i dati non vengono mai messi in cache. Il service worker si registra solo nella build di produzione (`npm run build && npm run preview`).
+- I font standard di PDF.js (Helvetica e soci) sono copiati in `public/pdfjs/standard_fonts/`: anche i libri girano senza collegamenti esterni.
 
 ## Archivio file: Supabase Storage oggi, Cloudflare R2 domani
 
