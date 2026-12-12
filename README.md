@@ -17,7 +17,17 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 
 ## Requisiti
 
-- **Node.js 20.19 o successivo** (consigliata la versione LTS) e **npm**
+- **Node.js 20.19 o successivo** (consigliata la versione LTS)
+
+### Popolare il catalogo di esempio (database reale)
+
+Il catalogo parte vuoto. Per riempirlo con i 16 progetti, i commenti e le recensioni di esempio:
+
+```bash
+node server/seed.mjs
+```
+
+Lo script è idempotente e "collega" anche i creatori: i contenuti portano un marcatore `autore_demo`; quando un creatore di esempio esiste su Supabase (stesso username: `nova-dev`, `pixelmara`, `codicelibero`, `storie-perdute`, `audio-lab`, `marta-disegna`), un nuovo lancio collega i suoi progetti e commenti al profilo vero. Per crearli direttamente dallo script: `node server/seed.mjs --crea-autori` (richiede «Confirm email» disattivato in Authentication → Sign In / Providers → Email, altrimenti il piano gratuito blocca le email di conferma). Password comune degli account demo: `FreeHubDemo-2025`; email segnaposto `@freehub.test`. e **npm**
 - Un cluster su [MongoDB Atlas](https://cloud.mongodb.com/) per progetti, commenti e segnalazioni
 - Un progetto su [Supabase](https://supabase.com) per accesso, profili/ruoli e archivio file
 

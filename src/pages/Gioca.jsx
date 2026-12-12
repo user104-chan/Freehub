@@ -42,6 +42,9 @@ export default function Gioca() {
           if (db.modalitaDati === 'demo') {
             // In demo i giochi non hanno un file vero: si usa quello di esempio
             setUrlFile('/esempi/gioco-demo.html')
+          } else if (!p.file_path) {
+            // Progetto d'esempio senza file: niente iframe rotto, un messaggio onesto
+            if (attivo) setErrore('Questo progetto di esempio non ha un file web collegato.')
           } else {
             const url = await storage.urlDownload(p.file_path)
             if (attivo) setUrlFile(url)

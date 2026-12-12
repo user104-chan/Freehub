@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   BookOpen,
-  Clock,
+  Check,
+  ChevronDown,
   Download,
   Flag,
   Heart,
@@ -11,6 +12,7 @@ import {
   MessageCircle,
   Play,
   Reply,
+  Share2,
   Star,
   Trash2,
   UserRoundPlus,
@@ -26,6 +28,7 @@ import { BadgeTipo } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import Copertina, { gradientePerSlug } from '@/components/Copertina'
 import Avatar from '@/components/Avatar'
+import CardProgetto from '@/components/CardProgetto'
 import {
   cn,
   formattaDimensione,
@@ -255,6 +258,7 @@ function PaginaProgetto({ progetto }) {
   const [miPiaceIniziale, setMiPiaceIniziale] = useState(false) // c'era già al caricamento?
   const [seguitoDb, setSeguitoDb] = useState(false) // seguo già l'autore?
   const [commenti, setCommenti] = useState(progetto.commenti ?? []) // albero dei commenti
+  const [ordineCommenti, setOrdineCommenti] = useState('utili')
   const [deltaCommenti, setDeltaCommenti] = useState(0) // scritti/eliminati in questa visita
   const [testoCommento, setTestoCommento] = useState('')
   const [voto, setVoto] = useState(0) // recensione: 0 = nessun voto dato
@@ -267,6 +271,8 @@ function PaginaProgetto({ progetto }) {
   const [segnalaAperto, setSegnalaAperto] = useState(false)
   const [motivoSegnalazione, setMotivoSegnalazione] = useState('')
   const [stoSegnalando, setStoSegnalando] = useState(false)
+  const [progettiCorrelati, setProgettiCorrelati] = useState([])
+  const [linkCopiato, setLinkCopiato] = useState(false)
   const { utente, èModeratore, modalitaDati } = useAuth()
   const piattaformaUtente = rilevaPiattaforma()
 
@@ -278,6 +284,28 @@ function PaginaProgetto({ progetto }) {
   }, [avviso])
 
   const èAutore = utente?.id === progetto.autore_id
+  const valutazioni = commenti.filter((commento) => Number.isFinite(commento.voto))
+  const mediaVoti = valutazioni.length
+    ? valutazioni.reduce((somma, commento) => somma + commento.voto, 0) / valutazioni.length
+    : progetto.voto_medio ?? 4.6
+  const conteggiVoti = [5, 4, 3, 2, 1].map((stelle) => ({
+    stelle,
+    conteggio: valutazioni.filter((commento) => commento.voto === stelle).length,
+  }))
+
+  useEffect(() => {
+    let attivo = true
+    db.elencoProgetti()
+      .then((lista) => {
+        if (!attivo) return
+        const delloStessoAutore = lista.filter((voce) => voce.id !== progetto.id && voce.autore_id === progetto.autore_id)
+        const tagProgetto = new Set(progetto.tag ?? [])
+        const simili = lista.filter((voce) => voce.id !== progetto.id && voce.autore_id !== progetto.autore_id && (voce.tag ?? []).some((tag) => tagProgetto.has(tag)))
+        setProgettiCorrelati([...delloStessoAutore.slice(0, 5), ...simili.slice(0, 6)])
+      })
+      .catch(() => {})
+    return () => { attivo = false }
+  }, [progetto.id, progetto.autore_id, progetto.tag])
 
   // All'apertura: il progetto piace già? E seguo già l'autore?
   useEffect(() => {
@@ -331,6 +359,10 @@ function PaginaProgetto({ progetto }) {
 
   // Like vero: alterna e tiene aggiornato il cuore
   async function togglLike() {
+    if (modalitaDati === 'demo') {
+      setMiPiaceDb((valore) => !valore)
+      return
+    }
     if (!utente) {
       setAvviso('Per mettere «mi piace» serve un account: accedi dal menu in alto.')
       return
@@ -345,6 +377,10 @@ function PaginaProgetto({ progetto }) {
 
   // Segui vero: alterna il follow dell'autore di questo progetto
   async function togglSegui() {
+    if (modalitaDati === 'demo') {
+      setSeguitoDb((valore) => !valore)
+      return
+    }
     if (!utente) {
       setAvviso('Per seguire un creatore serve un account: accedi dal menu in alto.')
       return
@@ -446,6 +482,11 @@ function PaginaProgetto({ progetto }) {
       )
       return
     }
+    // I progetti d'esempio del catalogo non hanno un file: lo diciamo chiaramente
+    if (!progetto.file_path) {
+      setAvviso('Questo contenuto è un esempio del catalogo: non ha un file da scaricare.')
+      return
+    }
     try {
       setStoScaricando(true)
       await db.incrementaDownload(progetto.id)
@@ -498,13 +539,25 @@ function PaginaProgetto({ progetto }) {
   )
   const haVersioneWeb = piattaforme.includes('web')
   const èLibro = progetto.tipo === 'libro'
+  const èGioco = progetto.tipo === 'gioco'
+
+  async function condividi() {
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      setLinkCopiato(true)
+      setAvviso('Link copiato. Condividilo con chi vuoi!')
+      window.setTimeout(() => setLinkCopiato(false), 1800)
+    } catch {
+      setAvviso('Copia il link dalla barra degli indirizzi per condividere questo progetto.')
+    }
+  }
 
   // Pulsanti principali, che cambiano in base al tipo (tabella delle specifiche)
   function PulsantiPrincipali() {
     if (èLibro) {
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <Bottone dimensione="lg" comeFiglio>
+          <Bottone dimensione="lg" comeFiglio className="h-12 rounded-full bg-[#01875F] px-7 text-white hover:bg-[#006b49]">
             <Link to={`/leggi/${progetto.slug}`}>
               <BookOpen /> Leggi online
             </Link>
@@ -526,14 +579,16 @@ function PaginaProgetto({ progetto }) {
     return (
       <div className="flex flex-wrap items-center gap-2">
         {piattaformaPreferita && (
-          <Bottone dimensione="lg" disabled={stoScaricando} onClick={scaricaFile}>
-            <Download />
-            {stoScaricando
-              ? 'Preparo…'
-              : piattaformaPreferita === 'web'
-                ? 'Installa'
-                : `Installa per ${ETICHETTA_PIATTAFORMA[piattaformaPreferita]}`}
-          </Bottone>
+          piattaformaPreferita === 'web' ? (
+            <Bottone dimensione="lg" comeFiglio className="h-12 rounded-full bg-[#01875F] px-7 text-white hover:bg-[#006b49]">
+              <Link to={`/gioca/${progetto.slug}`}><Play /> Gioca</Link>
+            </Bottone>
+          ) : (
+            <Bottone dimensione="lg" disabled={stoScaricando} onClick={scaricaFile} className="h-12 rounded-full bg-[#01875F] px-7 text-white hover:bg-[#006b49]">
+              <Download />
+              {stoScaricando ? 'Preparo…' : `Installa per ${ETICHETTA_PIATTAFORMA[piattaformaPreferita]}`}
+            </Bottone>
+          )
         )}
         {altrePiattaforme.map((p) => (
           <Bottone
@@ -584,7 +639,7 @@ function PaginaProgetto({ progetto }) {
         <Copertina
           progetto={progetto}
           url={storage.urlPubblico(progetto.cover_path)}
-          className="aspect-[4/3] w-full rounded-2xl shadow-lg sm:aspect-square"
+          className="aspect-square w-full rounded-3xl shadow-lg"
         />
         <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -607,34 +662,44 @@ function PaginaProgetto({ progetto }) {
               <Bottone
                 dimensione="sm"
                 variante={seguitoDb ? 'secondario' : 'predefinito'}
+                className={cn('rounded-full px-5', seguitoDb ? 'bg-muted text-foreground' : 'bg-foreground text-background hover:bg-foreground/85')}
                 aria-pressed={seguitoDb}
                 onClick={togglSegui}
               >
-                <UserRoundPlus /> {seguitoDb ? '✓ Segui già' : '+ Segui'}
+                <UserRoundPlus /> {seguitoDb ? 'Seguito' : 'Segui'}
               </Bottone>
             )}
           </div>
 
           {/* Statistiche */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <Heart className="size-4" aria-hidden="true" /> {formattaNumero(likeMostrati)}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Download className="size-4" aria-hidden="true" />{' '}
-              {formattaNumero(progetto.download_count)}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <MessageCircle className="size-4" aria-hidden="true" />{' '}
-              {formattaNumero(conteggioCommenti)}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Clock className="size-4" aria-hidden="true" /> aggiornato{' '}
-              {tempoTrascorso(progetto.aggiornato_il ?? progetto.creato_il)}
-            </span>
+          <div className="flex flex-wrap items-stretch divide-x divide-border border-y py-3 text-center">
+            <div className="min-w-[76px] px-3 first:pl-0">
+              <span className="flex items-center justify-center gap-1 text-sm font-semibold"><Star className="size-4 fill-amber-400 text-amber-400" />{mediaVoti.toFixed(1)}</span>
+              <span className="mt-1 block text-[11px] text-muted-foreground">{formattaNumero(progetto.recensioni_count ?? valutazioni.length)} recensioni</span>
+            </div>
+            <div className="min-w-[76px] px-3">
+              <span className="block text-sm font-semibold">{formattaNumero(progetto.download_count)}</span>
+              <span className="mt-1 block text-[11px] text-muted-foreground">download</span>
+            </div>
+            <div className="min-w-[76px] px-3">
+              <span className="block text-sm font-semibold">{formattaDimensione(progetto.file_dimensione ?? 0)}</span>
+              <span className="mt-1 block text-[11px] text-muted-foreground">dimensione</span>
+            </div>
+            <div className="min-w-[76px] px-3">
+              <span className="block text-sm font-semibold">{formattaNumero(conteggioCommenti)}</span>
+              <span className="mt-1 block text-[11px] text-muted-foreground">commenti</span>
+            </div>
           </div>
 
-          <PulsantiPrincipali />
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <PulsantiPrincipali />
+            <Bottone variante="contorno" dimensione="lg" aria-pressed={miPiaceDb} onClick={togglLike} className="rounded-full" aria-label={miPiaceDb ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}>
+              <Heart className={cn(miPiaceDb && 'fill-rose-500 text-rose-500')} /> Preferiti
+            </Bottone>
+            <Bottone variante="contorno" dimensione="lg" onClick={condividi} className="rounded-full" aria-label="Condividi progetto">
+              {linkCopiato ? <Check /> : <Share2 />} {linkCopiato ? 'Copiato' : 'Condividi'}
+            </Bottone>
+          </div>
         </div>
       </section>
 
@@ -646,14 +711,14 @@ function PaginaProgetto({ progetto }) {
           {(progetto.immagini ?? []).length > 0 && (
             <section>
               <h2 className="mb-3 text-lg font-semibold">Immagini</h2>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="no-scrollbar flex snap-x gap-3 overflow-x-auto pb-2">
                 {progetto.immagini.map((percorso, indice) => {
                   const url = storage.urlPubblico(percorso)
                   return (
                     <figure
                       key={`${percorso}-${indice}`}
                       className={cn(
-                        'flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br text-white',
+                        'flex aspect-video w-[78%] shrink-0 snap-start items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br text-white sm:w-[48%] lg:w-[32%]',
                         gradientePerSlug(progetto.slug + indice),
                       )}
                     >
@@ -671,19 +736,44 @@ function PaginaProgetto({ progetto }) {
           )}
 
           {/* Descrizione: Markdown ripulito con DOMPurify */}
-          <section>
-            <h2 className="mb-3 text-lg font-semibold">Descrizione</h2>
+          <section className="rounded-2xl border bg-card p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold">Informazioni su {èLibro ? 'questo libro' : èGioco ? 'questo gioco' : 'questa app'}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Versione {progetto.versione ?? '1.0'} · aggiornato {tempoTrascorso(progetto.aggiornato_il ?? progetto.creato_il)}</p>
+              </div>
+              <ChevronDown className="mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
             <article
-              className="prose prose-sm dark:prose-invert max-w-none"
+              className="prose prose-sm dark:prose-invert mt-4 max-w-none"
               dangerouslySetInnerHTML={{ __html: markdownSicuro(progetto.descrizione) }}
             />
+            {(progetto.tag ?? []).length > 0 && <div className="mt-5 flex flex-wrap gap-2">{progetto.tag.map((tag) => <span key={tag} className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">{tag}</span>)}</div>}
           </section>
 
-          {/* Commenti e recensioni (Fase 3): form, risposte, stelle per i libri */}
+          {progettiCorrelati.filter((voce) => voce.autore_id === progetto.autore_id).length > 0 && <section className="space-y-4">
+            <h2 className="text-xl font-bold">Altri progetti di {progetto.autore?.nome}</h2>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">{progettiCorrelati.filter((voce) => voce.autore_id === progetto.autore_id).slice(0, 3).map((voce) => <CardProgetto key={voce.id} progetto={voce} />)}</div>
+          </section>}
+
+          {progettiCorrelati.filter((voce) => voce.autore_id !== progetto.autore_id).length > 0 && <section className="space-y-4">
+            <h2 className="text-xl font-bold">Progetti simili</h2>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">{progettiCorrelati.filter((voce) => voce.autore_id !== progetto.autore_id).slice(0, 3).map((voce) => <CardProgetto key={voce.id} progetto={voce} />)}</div>
+          </section>}
+
+          {/* Valutazioni e commenti della community */}
           <section>
-            <h2 className="mb-3 text-lg font-semibold">
-              {èLibro ? 'Recensioni' : 'Commenti'} ({formattaNumero(conteggioCommenti)})
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">Valutazioni e commenti ({formattaNumero(conteggioCommenti)})</h2>
+              <div className="flex items-center rounded-full bg-muted p-1" aria-label="Ordina i commenti">
+                <button type="button" onClick={() => setOrdineCommenti('utili')} className={cn('rounded-full px-3 py-1.5 text-xs font-semibold', ordineCommenti === 'utili' && 'bg-background shadow')}>Più utili</button>
+                <button type="button" onClick={() => setOrdineCommenti('recenti')} className={cn('rounded-full px-3 py-1.5 text-xs font-semibold', ordineCommenti === 'recenti' && 'bg-background shadow')}>Recenti</button>
+              </div>
+            </div>
+            <div className="mb-6 flex items-center gap-5 rounded-2xl bg-muted/60 p-4 sm:p-5">
+              <div className="text-center"><div className="text-4xl font-bold">{mediaVoti.toFixed(1)}</div><div className="mt-1 flex justify-center"><Stelle voto={Math.round(mediaVoti)} /></div><p className="mt-1 text-[11px] text-muted-foreground">{formattaNumero(progetto.recensioni_count ?? valutazioni.length)} valutazioni</p></div>
+              <div className="flex-1 space-y-1.5">{conteggiVoti.map(({ stelle, conteggio }) => { const totale = valutazioni.length || 1; const valore = valutazioni.length ? conteggio / totale * 100 : stelle === 5 ? 76 : stelle === 4 ? 18 : 6; return <div key={stelle} className="flex items-center gap-2 text-xs text-muted-foreground"><span className="w-3 text-right">{stelle}</span><Star className="size-3 fill-amber-400 text-amber-400" /><div className="h-2 flex-1 overflow-hidden rounded-full bg-background"><div className="h-full rounded-full bg-[#01875F]" style={{ width: `${valore}%` }} /></div></div> })}</div>
+            </div>
 
             {utente ? (
               <form
@@ -728,7 +818,7 @@ function PaginaProgetto({ progetto }) {
 
             {commenti.length > 0 && (
               <ul className="space-y-4">
-                {commenti.map((commento) => (
+                {[...commenti].sort((a, b) => ordineCommenti === 'recenti' ? new Date(b.creato_il) - new Date(a.creato_il) : ((b.voto ?? 0) * 10 + (b.risposte?.length ?? 0)) - ((a.voto ?? 0) * 10 + (a.risposte?.length ?? 0))).map((commento) => (
                   <Commento
                     key={commento.id}
                     commento={commento}
@@ -862,20 +952,6 @@ function PaginaProgetto({ progetto }) {
             <Flag /> Segnala
           </Bottone>
         </aside>
-      </div>
-
-      {/* Pulsante «mi piace» flottante, collegato al like vero del database */}
-      <div className="fixed right-4 top-16 z-30 hidden md:block">
-        <Bottone
-          variante="contorno"
-          dimensione="sm"
-          aria-pressed={miPiaceDb}
-          aria-label="Metti mi piace"
-          onClick={togglLike}
-        >
-          <Heart className={cn('size-4', miPiaceDb && 'fill-rose-500 text-rose-500')} />
-          {formattaNumero(likeMostrati)}
-        </Bottone>
       </div>
 
       {/* Modulo di segnalazione (richiede l'account) */}
