@@ -17,6 +17,7 @@ import Gioca from '@/pages/Gioca'
 import Libreria from '@/pages/Libreria'
 import NonTrovata from '@/pages/NonTrovata'
 import Tag from '@/pages/Tag'
+import Collezioni from '@/pages/Collezioni'
 
 // Riporta lo scroll in cima quando si cambia pagina
 function TornaInCima() {
@@ -37,12 +38,19 @@ export default function App() {
         {/* Fase 1 — Catalogo */}
         <Route path="/" element={<Home />} />
         <Route path="/esplora" element={<Esplora />} />
+        <Route path="/tag" element={<Tag />} />
         <Route path="/giochi" element={<ListaTipo tipo="gioco" />} />
         <Route path="/app" element={<ListaTipo tipo="app" />} />
         <Route path="/libri" element={<ListaTipo tipo="libro" />} />
         <Route path="/p/:slug" element={<Progetto />} />
-        <Route path="/tag" element={<Tag />} />
-        <Route path="/tag/:nome" element={<Tag />} />
+        {/* Le collezioni sono in preparazione: mancano le funzioni del livello
+            dati (collezionePerSlug e altre in src/lib/db.js). Tutte le rotte
+            mostrano la pagina «in arrivo»; i dettagli già pronti in
+            src/pages/Collezione.jsx e CreaCollezione.jsx torneranno attivi
+            insieme al supporto nel database. */}
+        <Route path="/collezioni" element={<Collezioni />} />
+        <Route path="/collezioni/:slug" element={<Collezioni />} />
+        <Route path="/collezioni/nuova" element={<Collezioni />} />
 
         {/* Fase 2 — Account e pubblicazione */}
         <Route path="/accedi" element={<Accedi />} />
