@@ -117,6 +117,16 @@ La stringa Atlas resta solo nel processo Node: non usare `VITE_MONGODB_URI` e no
   poi scommenta `CLAMAV_HOST` e `CLAMAV_PORT` in `.env` e riavvia l'API. Da `/admin` ogni progetto in coda avrà il bottone **Scansiona**: il server scarica il file dall'archivio e lo passa a clamd (protocollo INSTREAM, vedi `server/clamav.js`); esito «pulito» → badge verde sul progetto, «infetto» → progetto nascosto subito e voce in coda per l'admin (che conferma o riapre: l'antivirus non cancella mai da solo). Disponibile solo in modalità API (`VITE_DATA_BACKEND=mongodb`).
 - **Secondo database**: non serve oggi. Il vincolo n. 5 (tutto l'accesso ai dati passa da `src/lib/db.js`, `src/lib/storage.js` e `server/index.js`) è pensato esattamente per questo: quando servirà, si aggiunge una modalità senza toccare le pagine.
 
+## Un file per ogni sistema
+
+I giochi e le app possono avere un **file diverso per piattaforma**: macOS, Windows, Linux, Android, iOS e Web.
+
+- In **/pubblica** la scheda «Il file» mostra una casella per ogni sistema: trascini o scegli il file in ciascuna e lasci vuote le piattaforme che non supporti. Per il Web il file deve essere un `.html` autonomo. I libri restano a file unico (EPUB, PDF o TXT).
+- Nella pagina del progetto il pulsante verde diventa **«Installa per …»** col sistema di chi visita (rilevato dal browser): un visitatore da Android scarica il file Android. Sotto ci sono i bottoni per le altre piattaforme disponibili; se per il tuo sistema non c'è ancora un file, un avviso lo dice chiaramente.
+- Per **iOS** il download funziona, ma Apple non permette di installare dal browser: dopo il download compare un avviso che spiega come usare il file `.ipa` con Xcode o TestFlight.
+- In archivio i file per piattaforma vivono nella tabella **`project_files`** (una riga per sistema, vedi `schema.sql`). Il campo `file_path` su «projects» resta il file principale per compatibilità con i progetti pubblicati prima: chi ha un progetto vecchio con un file unico lo vede proposto per tutte le piattaforme dichiarate.
+- **Supabase**: se avevi già eseguito `schema.sql`, rieseguilo — è idempotente e aggiunge solo la nuova tabella con le sue regole di accesso.
+
 ## Archivio file: Supabase Storage oggi, Cloudflare R2 domani
 
 - **Predefinito (`VITE_ARCHIVIO=supabase`)**: bucket pubblico «freehub» su Supabase Storage — subito funzionante, zero configurazioni extra.

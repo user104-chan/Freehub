@@ -34,6 +34,7 @@ import {
   cn,
   formattaDimensione,
   formattaNumero,
+  filePerPiattaforma,
   rilevaPiattaforma,
   tempoTrascorso,
   ETICHETTA_PIATTAFORMA,
@@ -524,15 +525,20 @@ function PaginaProgetto({ progetto }) {
   }
 
   // Scarica il file dal bucket (con Supabase) o mostra il messaggio demo
-  async function scaricaFile() {
+  async function scaricaFile(piattaforma = null) {
     if (modalitaDati === 'demo') {
       setAvviso(
         'Demo della Fase 1: il download reale si attiva configurando Supabase (Fase 2, vedi README).',
       )
       return
     }
+    // Il file della piattaforma scelta. Per i libri e per i progetti vecchi
+    // (un file unico) si usa il file_path principale.
+    const riga = piattaforma ? filePerPiattaforma(progetto, piattaforma) : null
+    const percorso = riga?.file_path ?? progetto.file_path
+    const nomeFile = riga?.file_nome ?? progetto.file_nome
     // I progetti d'esempio del catalogo non hanno un file: lo diciamo chiaramente
-    if (!progetto.file_path) {
+    if (!percorso) {
       setAvviso('Questo contenuto è un esempio del catalogo: non ha un file da scaricare.')
       return
     }
@@ -544,14 +550,20 @@ function PaginaProgetto({ progetto }) {
         tipo: progetto.tipo,
         tag: progetto.tag ?? [],
       }).catch(() => {})
-      const url = await storage.urlDownload(progetto.file_path)
+      const url = await storage.urlDownload(percorso)
       if (!url) throw new Error('file non trovato')
       const link = document.createElement('a')
       link.href = url
-      link.download = progetto.file_nome ?? 'file'
+      link.download = nomeFile ?? 'file'
       document.body.appendChild(link)
       link.click()
       link.remove()
+      // iOS: Apple non permette di installare direttamente dal browser
+      if (piattaforma === 'ios') {
+        setAvviso(
+          'Il file .ipa non si installa dal browser: apri il file scaricato con Xcode o con TestFlight.',
+        )
+      }
     } catch (e) {
       setAvviso(`Download non riuscito: ${e.message}`)
     } finally {
@@ -580,13 +592,23 @@ function PaginaProgetto({ progetto }) {
   }
 
   const piattaforme = progetto.piattaforme ?? []
-  const piattaformaPreferita = piattaforme.includes(piattaformaUtente)
+  // Piattaforme che hanno davvero un file scaricabile. I progetti vecchi
+  // hanno un file unico (file_path), valevole per tutte le piattaforme
+  // dichiarate: filePerPiattaforma fa il ripiego per noi.
+  const piattaformeConFile = piattaforme.filter(
+    (p) => p === 'web' || filePerPiattaforma(progetto, p) !== null,
+  )
+  // Il pulsante principale: il file per il sistema dell'utente; se non c'è,
+  // il primo file disponibile (Web solo se è l'unico)
+  const piattaformaPreferita = piattaformeConFile.includes(piattaformaUtente)
     ? piattaformaUtente
-    : piattaforme[0]
-  const altrePiattaforme = piattaforme.filter(
+    : (piattaformeConFile.find((p) => p !== 'web') ?? piattaformeConFile[0])
+  const altrePiattaforme = piattaformeConFile.filter(
     (p) => p !== piattaformaPreferita && p !== 'web',
   )
-  const haVersioneWeb = piattaforme.includes('web')
+  const haVersioneWeb = piattaformeConFile.includes('web')
+  const sistemaSenzaFile =
+    piattaformaUtente !== 'web' && !piattaformeConFile.includes(piattaformaUtente)
   const èLibro = progetto.tipo === 'libro'
   const èGioco = progetto.tipo === 'gioco'
 
@@ -617,7 +639,7 @@ function PaginaProgetto({ progetto }) {
               variante="contorno"
               dimensione="lg"
               disabled={stoScaricando}
-              onClick={scaricaFile}
+              onClick={() => scaricaFile()}
             >
               <Download /> {stoScaricando ? 'Preparo…' : `Scarica ${formato.toUpperCase()}`}
             </Bottone>
@@ -633,7 +655,7 @@ function PaginaProgetto({ progetto }) {
               <Link to={`/gioca/${progetto.slug}`}><Play /> Gioca</Link>
             </Bottone>
           ) : (
-            <Bottone dimensione="lg" disabled={stoScaricando} onClick={scaricaFile} className="h-12 rounded-full bg-[#01875F] px-7 text-white hover:bg-[#006b49]">
+            <Bottone dimensione="lg" disabled={stoScaricando} onClick={() => scaricaFile(piattaformaPreferita)} className="h-12 rounded-full bg-[#01875F] px-7 text-white hover:bg-[#006b49]">
               <Download />
               {stoScaricando ? 'Preparo…' : `Installa per ${ETICHETTA_PIATTAFORMA[piattaformaPreferita]}`}
             </Bottone>
@@ -645,9 +667,9 @@ function PaginaProgetto({ progetto }) {
             variante="contorno"
             dimensione="lg"
             disabled={stoScaricando}
-            onClick={scaricaFile}
+            onClick={() => scaricaFile(p)}
           >
-            <Download /> {ETICHETTA_PIATTAFORMA[p]}
+            <Download /> {stoScaricando ? 'Preparo…' : ETICHETTA_PIATTAFORMA[p]}
           </Bottone>
         ))}
         {haVersioneWeb && (
@@ -656,6 +678,12 @@ function PaginaProgetto({ progetto }) {
               <Play /> Gioca nel browser
             </Link>
           </Bottone>
+        )}
+        {sistemaSenzaFile && (
+          <p className="w-full text-xs text-muted-foreground">
+            Non c'è ancora un file per {ETICHETTA_PIATTAFORMA[piattaformaUtente]}: qui sopra trovi
+            quelli disponibili.
+          </p>
         )}
       </div>
     )

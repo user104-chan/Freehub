@@ -47,10 +47,17 @@ export function tempoTrascorso(dataIso) {
   return new Date(dataIso).toLocaleDateString('it-IT')
 }
 
-// Individua il sistema dell'utente per il pulsante «Installa»
+// Tutte le piattaforme dichiarabili per un progetto (giochi e app)
+export const PIATTAFORME = ['mac', 'windows', 'linux', 'android', 'ios', 'web']
+
+// Individua il sistema dell'utente per il pulsante «Installa».
+// Attenzione all'ordine: iPad e iPhone si presentano come «Mac»,
+// quindi controlliamo prima i dispositivi mobili, poi i computer.
 export function rilevaPiattaforma() {
   if (typeof navigator === 'undefined') return 'web'
   const agente = navigator.userAgent.toLowerCase()
+  if (agente.includes('android')) return 'android'
+  if (agente.includes('iphone') || agente.includes('ipad') || agente.includes('ipod')) return 'ios'
   if (agente.includes('mac')) return 'mac'
   if (agente.includes('win')) return 'windows'
   if (agente.includes('linux')) return 'linux'
@@ -61,7 +68,32 @@ export const ETICHETTA_PIATTAFORMA = {
   mac: 'macOS',
   windows: 'Windows',
   linux: 'Linux',
+  android: 'Android',
+  ios: 'iOS',
   web: 'Web',
+}
+
+// Restituisce il file del progetto per una piattaforma (o null se non c'è).
+// I progetti nuovi hanno un array «files» con un file per sistema; i
+// progetti vecchi hanno un unico file (file_path) valido per tutte le
+// piattaforme dichiarate: lo usiamo come ripiego.
+export function filePerPiattaforma(progetto, piattaforma) {
+  if (!progetto) return null
+  const riga = (progetto.files ?? []).find((f) => f.piattaforma === piattaforma)
+  if (riga) return riga
+  if (
+    progetto.file_path &&
+    piattaforma !== 'web' &&
+    (progetto.piattaforme ?? []).includes(piattaforma)
+  ) {
+    return {
+      piattaforma,
+      file_path: progetto.file_path,
+      file_nome: progetto.file_nome,
+      file_dimensione: progetto.file_dimensione,
+    }
+  }
+  return null
 }
 
 export const ETICHETTA_TIPO = {

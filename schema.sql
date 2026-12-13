@@ -45,7 +45,7 @@ create table if not exists public.projects (
   file_nome       text,
   file_dimensione bigint,
   formati         text[] not null default '{}',       -- per i libri: epub, pdf, txt
-  piattaforme     text[] not null default '{}',       -- mac, windows, linux, web
+  piattaforme     text[] not null default '{}',       -- mac, windows, linux, android, ios, web
   in_evidenza     boolean not null default false,
   autore_id       uuid not null references public.profiles on delete cascade,
   stato           text not null default 'in_attesa' check (stato in ('in_attesa','approvato','nascosto')),
@@ -138,6 +138,8 @@ create table if not exists public.reading (
   aggiornato_il timestamptz not null default now(),
   primary key (user_id, project_id)
 );
+alter table public.reading add column if not exists stato text not null default 'in_corso'
+  check (stato in ('da_leggere','in_corso','terminato'));
 
 -- ═══════════════════════════════════════════════════════════════════════
 -- FUNZIONI DI SERVIZIO
@@ -544,6 +546,54 @@ create trigger notifica_commento after insert on public.comments
 drop trigger if exists notifica_follow on public.follows;
 create trigger notifica_follow after insert on public.follows
   for each row execute function public.nuova_notifica();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- (ESTENSIONE) PROJECT_FILES — un file per ogni sistema
+-- I giochi e le app possono avere un file diverso per macOS, Windows, Linux,
+-- Android e iOS, più il file .html per il Web. Il file_path su «projects»
+-- resta per compatibilità (è il primo file, quello della scansione admin).
+-- ═══════════════════════════════════════════════════════════════════════
+create table if not exists public.project_files (
+  id              uuid primary key default gen_random_uuid(),
+  project_id      uuid not null references public.projects on delete cascade,
+  piattaforma     text not null check (piattaforma in ('mac','windows','linux','android','ios','web')),
+  file_path       text not null,
+  file_nome       text not null,
+  file_dimensione bigint not null default 0,
+  creato_il       timestamptz not null default now(),
+  unique (project_id, piattaforma)          -- un solo file per sistema
+);
+create index if not exists project_files_progetto on public.project_files (project_id);
+
+alter table public.project_files enable row level security;
+
+-- Tutti leggono i file dei progetti (la pagina mostra il pulsante giusto)
+drop policy if exists "Lettura dei file dei progetti" on public.project_files;
+create policy "Lettura dei file dei progetti" on public.project_files
+  for select using (true);
+
+-- Solo l'autore del progetto gestisce i suoi file per piattaforma
+drop policy if exists "Inserimento dei propri file" on public.project_files;
+create policy "Inserimento dei propri file" on public.project_files
+  for insert to authenticated
+  with check (
+    exists (select 1 from public.projects p where p.id = project_id and p.autore_id = auth.uid())
+  );
+drop policy if exists "Aggiornamento dei propri file" on public.project_files;
+create policy "Aggiornamento dei propri file" on public.project_files
+  for update to authenticated
+  using (
+    exists (select 1 from public.projects p where p.id = project_id and p.autore_id = auth.uid())
+  )
+  with check (
+    exists (select 1 from public.projects p where p.id = project_id and p.autore_id = auth.uid())
+  );
+drop policy if exists "Cancellazione dei propri file" on public.project_files;
+create policy "Cancellazione dei propri file" on public.project_files
+  for delete to authenticated
+  using (
+    exists (select 1 from public.projects p where p.id = project_id and p.autore_id = auth.uid())
+  );
 
 -- ═══════════════════════════════════════════════════════════════════════
 -- ULTIMO PASSO (una volta sola): renditi admin.

@@ -12,9 +12,7 @@ import { Input } from '@/components/ui/input'
 import { BadgeTipo } from '@/components/ui/badge'
 import Copertina from '@/components/Copertina'
 import { usaTitoloPagina } from '@/lib/hooks'
-import { cn, formattaDimensione, ETICHETTA_PIATTAFORMA } from '@/lib/utils'
-
-const PIATTAFORME = ['mac', 'windows', 'linux', 'web']
+import { cn, formattaDimensione, ETICHETTA_PIATTAFORMA, PIATTAFORME } from '@/lib/utils'
 
 // Riduce un'immagine a massimo 1600 px e la converte in WebP (≤ 2 MB, da limiti.js)
 async function comprimiImmagine(file) {
@@ -53,6 +51,85 @@ function AvvisoConfigurazione() {
   )
 }
 
+// Una casella «file per questo sistema»: clicca o trascina per scegliere il file
+function SlotFile({ piattaforma, file, nota, onScegli, onTogli }) {
+  const [staTrascinando, setStaTrascinando] = useState(false)
+  const input = useRef(null)
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault()
+        setStaTrascinando(true)
+      }}
+      onDragLeave={() => setStaTrascinando(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setStaTrascinando(false)
+        const ricevuto = e.dataTransfer?.files?.[0]
+        if (ricevuto) onScegli(ricevuto)
+      }}
+      onClick={() => input.current?.click()}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') input.current?.click()
+      }}
+      aria-label={
+        file
+          ? `File per ${ETICHETTA_PIATTAFORMA[piattaforma]}: ${file.name}`
+          : `Aggiungi il file per ${ETICHETTA_PIATTAFORMA[piattaforma]}`
+      }
+      className={cn(
+        'relative flex cursor-pointer flex-col gap-0.5 rounded-xl border-2 border-dashed p-3 text-center transition-colors',
+        staTrascinando
+          ? 'border-primary bg-primary/5'
+          : file
+            ? 'border-primary/40 bg-primary/5'
+            : 'border-input hover:border-primary/40',
+      )}
+    >
+      <p className="text-sm font-semibold">{ETICHETTA_PIATTAFORMA[piattaforma]}</p>
+      {file ? (
+        <>
+          <p className="line-clamp-1 text-xs text-muted-foreground" title={file.name}>
+            {file.name}
+          </p>
+          <p className="text-xs text-muted-foreground">{formattaDimensione(file.size)}</p>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onTogli()
+            }}
+            aria-label={`Togli il file per ${ETICHETTA_PIATTAFORMA[piattaforma]}`}
+            className="absolute right-1.5 top-1.5 rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        </>
+      ) : (
+        <>
+          <FileUp className="mx-auto size-5 text-muted-foreground" aria-hidden="true" />
+          <p className="text-xs text-muted-foreground">
+            {nota ? `Scegli o trascina (${nota})` : 'Scegli o trascina il file'}
+          </p>
+        </>
+      )}
+      <input
+        ref={input}
+        type="file"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) onScegli(f)
+          e.target.value = ''
+        }}
+        aria-label={`Scegli il file per ${ETICHETTA_PIATTAFORMA[piattaforma]}`}
+      />
+    </div>
+  )
+}
+
 export default function Pubblica() {
   usaTitoloPagina('Pubblica · FreeHub')
   const naviga = useNavigate()
@@ -63,8 +140,9 @@ export default function Pubblica() {
   const [tipo, setTipo] = useState('gioco')
   const [descrizione, setDescrizione] = useState('')
   const [tag, setTag] = useState('')
+  // Libri: un unico file. Giochi e app: un file per ogni sistema.
   const [file, setFile] = useState(null)
-  const [piattaforme, setPiattaforme] = useState(['mac', 'windows', 'linux'])
+  const [fileDiPiattaforma, setFileDiPiattaforma] = useState({})
   // Solo per i libri
   const [autoreLibro, setAutoreLibro] = useState('')
   const [lingua, setLingua] = useState('Italiano')
@@ -83,18 +161,13 @@ export default function Pubblica() {
   const inputCopertina = useRef(null)
   const inputSchermate = useRef(null)
 
-  function alternaPiattaforma(p) {
-    setPiattaforme((attuali) =>
-      attuali.includes(p) ? attuali.filter((x) => x !== p) : [...attuali, p],
-    )
-  }
-
   function aggiungiSchermate(evento) {
     const nuove = Array.from(evento.target.files ?? []).slice(0, 6)
     setSchermate((vecchie) => [...vecchie, ...nuove].slice(0, 6))
     evento.target.value = ''
   }
 
+  // Solo per i libri: file unico
   function scegliFile(evento) {
     setFile(evento.target.files?.[0] ?? null)
   }
@@ -104,6 +177,16 @@ export default function Pubblica() {
     setStaTrascinando(false)
     const ricevuto = evento.dataTransfer?.files?.[0]
     if (ricevuto) setFile(ricevuto)
+  }
+
+  // Giochi e app: imposta (o togli) il file di un sistema
+  function impostaFilePiattaforma(piattaforma, nuovoFile) {
+    setFileDiPiattaforma((attuali) => {
+      const aggiornati = { ...attuali }
+      if (nuovoFile) aggiornati[piattaforma] = nuovoFile
+      else delete aggiornati[piattaforma]
+      return aggiornati
+    })
   }
 
   // ── Invio: controlli, caricamenti, inserimento con stato «in attesa» ──
@@ -123,16 +206,35 @@ export default function Pubblica() {
       for (const t of tagLista) {
         if (t.length > 20) throw new Error('I tag possono avere al massimo 20 caratteri.')
       }
-      if (!file) throw new Error('Trascina o scegli il file del progetto.')
-      if (file.size > LIMITI.dimensioneMassimaFile) {
-        throw new Error('Il file supera il limite di 100 MB.')
-      }
-      const estensione = (file.name.split('.').pop() ?? '').toLowerCase()
-      if (tipo === 'libro' && !['epub', 'pdf', 'txt'].includes(estensione)) {
-        throw new Error('Per i libri il file deve essere EPUB, PDF o TXT.')
-      }
-      if (piattaforme.includes('web') && !file.name.toLowerCase().endsWith('.html')) {
-        throw new Error("Per la piattaforma «Web» serve un file .html autonomo (l'archivio zip con più file arriverà più avanti).")
+      // Giochi e app: un file per ogni sistema. Libri: un unico file.
+      // «elencoFile» raccoglie ciò che va caricato, nell'ordine di PIATTAFORME.
+      let estensioneLibro = null
+      const elencoFile = []
+      if (tipo === 'libro') {
+        if (!file) throw new Error('Trascina o scegli il file del libro.')
+        if (file.size > LIMITI.dimensioneMassimaFile) {
+          throw new Error('Il file supera il limite di 100 MB.')
+        }
+        estensioneLibro = (file.name.split('.').pop() ?? '').toLowerCase()
+        if (!['epub', 'pdf', 'txt'].includes(estensioneLibro)) {
+          throw new Error('Per i libri il file deve essere EPUB, PDF o TXT.')
+        }
+        elencoFile.push({ piattaforma: null, file })
+      } else {
+        for (const p of PIATTAFORME) {
+          if (fileDiPiattaforma[p]) elencoFile.push({ piattaforma: p, file: fileDiPiattaforma[p] })
+        }
+        if (elencoFile.length === 0) {
+          throw new Error('Carica il file per almeno un sistema (o un file .html per il Web).')
+        }
+        for (const { piattaforma, file: f } of elencoFile) {
+          if (f.size > LIMITI.dimensioneMassimaFile) {
+            throw new Error(`Il file per ${ETICHETTA_PIATTAFORMA[piattaforma]} supera il limite di 100 MB.`)
+          }
+          if (piattaforma === 'web' && !f.name.toLowerCase().endsWith('.html')) {
+            throw new Error("Per la piattaforma «Web» serve un file .html autonomo (l'archivio zip con più file arriverà più avanti).")
+          }
+        }
       }
 
       setStaInviando(true)
@@ -153,9 +255,23 @@ export default function Pubblica() {
         )
       }
 
-      // 3) Carica il file principale
-      setStato('Carico il file del progetto…')
-      const percorsoFile = await storage.caricaFile(file)
+      // 3) Carica i file: uno per sistema per giochi/app, uno solo per i libri.
+      //    Il primo file (non Web, se c'è) resta anche in file_path: serve alla
+      //    scansione admin e ai progetti già salvati con un file unico.
+      const files = []
+      let principale = null
+      for (const { piattaforma, file: f } of elencoFile) {
+        setStato(
+          piattaforma
+            ? `Carico il file per ${ETICHETTA_PIATTAFORMA[piattaforma]}…`
+            : 'Carico il file del progetto…',
+        )
+        const percorso = await storage.caricaFile(f)
+        const riga = { piattaforma, file_path: percorso, file_nome: f.name, file_dimensione: f.size }
+        files.push(riga)
+        if (!principale && piattaforma !== 'web') principale = riga
+      }
+      if (!principale) principale = files[0]
 
       // 4) Crea il progetto: il filtro AI decide il primo stato (Fase 5)
       setStato('Creo il progetto…')
@@ -171,11 +287,12 @@ export default function Pubblica() {
           tag: tagLista,
           cover_path: percorsoCopertina,
           immagini: percorsiImmagini,
-          file_path: percorsoFile,
-          file_nome: file.name,
-          file_dimensione: file.size,
-          formati: tipo === 'libro' ? [estensione] : [],
-          piattaforme: tipo === 'libro' ? [] : piattaforme,
+          file_path: principale.file_path,
+          file_nome: principale.file_nome,
+          file_dimensione: principale.file_dimensione,
+          formati: tipo === 'libro' ? [estensioneLibro] : [],
+          piattaforme: tipo === 'libro' ? [] : files.map((r) => r.piattaforma),
+          files: tipo === 'libro' ? [] : files,
           in_evidenza: false,
         },
         utente.id,
@@ -225,63 +342,86 @@ export default function Pubblica() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
         {/* ── Il form ── */}
         <form onSubmit={invia} className="space-y-6">
-          {/* File principale */}
+          {/* File: slot per sistema (giochi/app) o file unico (libri) */}
           <Card>
             <CardIntestazione>
               <CardTitolo className="text-base">1 · Il file</CardTitolo>
             </CardIntestazione>
             <CardContenuto className="space-y-3">
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  setStaTrascinando(true)
-                }}
-                onDragLeave={() => setStaTrascinando(false)}
-                onDrop={rilasciaFile}
-                className={cn(
-                  'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors',
-                  staTrascinando ? 'border-primary bg-primary/5' : 'border-input',
-                )}
-                onClick={() => inputFile.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') inputFile.current?.click()
-                }}
-                aria-label="Trascina qui il file o premi per sceglierlo"
-              >
-                <FileUp className="size-8 text-muted-foreground" aria-hidden="true" />
-                {file ? (
-                  <>
-                    <p className="font-medium">{file.name}</p>
-                    <p className="text-xs text-muted-foreground">{formattaDimensione(file.size)}</p>
-                  </>
-                ) : (
-                  <>
-                    <p className="font-medium">Trascina qui il file, o premi per sceglierlo</p>
-                    <p className="text-xs text-muted-foreground">
-                      Massimo 100 MB · gioco/app: qualunque file (o un .html per il Web) ·
-                      libro: EPUB, PDF o TXT
-                    </p>
-                  </>
-                )}
-              </div>
-              <input
-                ref={inputFile}
-                type="file"
-                className="hidden"
-                onChange={scegliFile}
-                aria-label="Scegli il file del progetto"
-              />
-              {file && (
-                <Bottone
-                  type="button"
-                  variante="fantasma"
-                  dimensione="sm"
-                  onClick={() => setFile(null)}
-                >
-                  <X /> Rimuovi il file
-                </Bottone>
+              {tipo === 'libro' ? (
+                <>
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setStaTrascinando(true)
+                    }}
+                    onDragLeave={() => setStaTrascinando(false)}
+                    onDrop={rilasciaFile}
+                    className={cn(
+                      'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors',
+                      staTrascinando ? 'border-primary bg-primary/5' : 'border-input',
+                    )}
+                    onClick={() => inputFile.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') inputFile.current?.click()
+                    }}
+                    aria-label="Trascina qui il file o premi per sceglierlo"
+                  >
+                    <FileUp className="size-8 text-muted-foreground" aria-hidden="true" />
+                    {file ? (
+                      <>
+                        <p className="font-medium">{file.name}</p>
+                        <p className="text-xs text-muted-foreground">{formattaDimensione(file.size)}</p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="font-medium">Trascina qui il file, o premi per sceglierlo</p>
+                        <p className="text-xs text-muted-foreground">
+                          Massimo 100 MB · EPUB, PDF o TXT
+                        </p>
+                      </>
+                    )}
+                  </div>
+                  <input
+                    ref={inputFile}
+                    type="file"
+                    className="hidden"
+                    onChange={scegliFile}
+                    aria-label="Scegli il file del libro"
+                  />
+                  {file && (
+                    <Bottone
+                      type="button"
+                      variante="fantasma"
+                      dimensione="sm"
+                      onClick={() => setFile(null)}
+                    >
+                      <X /> Rimuovi il file
+                    </Bottone>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Un file per ogni sistema: chi visita da Android scarica il file Android, da
+                    Mac quello per macOS. Lascia vuoti i sistemi che non supporti; il Web deve
+                    essere un file .html autonomo.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {PIATTAFORME.map((p) => (
+                      <SlotFile
+                        key={p}
+                        piattaforma={p}
+                        file={fileDiPiattaforma[p] ?? null}
+                        nota={p === 'web' ? '.html' : null}
+                        onScegli={(f) => impostaFilePiattaforma(p, f)}
+                        onTogli={() => impostaFilePiattaforma(p, null)}
+                      />
+                    ))}
+                  </div>
+                </>
               )}
             </CardContenuto>
           </Card>
@@ -363,33 +503,6 @@ export default function Pubblica() {
                     <span className="text-sm font-medium">Lingua</span>
                     <Input value={lingua} onChange={(e) => setLingua(e.target.value)} />
                   </label>
-                </div>
-              )}
-
-              {tipo !== 'libro' && (
-                <div className="space-y-1.5">
-                  <span className="text-sm font-medium">Piattaforme</span>
-                  <div className="flex flex-wrap gap-2">
-                    {PIATTAFORME.map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => alternaPiattaforma(p)}
-                        aria-pressed={piattaforme.includes(p)}
-                        className={cn(
-                          'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                          piattaforme.includes(p)
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-input text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        {ETICHETTA_PIATTAFORMA[p]}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    «Web» richiede un file .html autonomo: girerà in un iframe con sandbox.
-                  </p>
                 </div>
               )}
 
@@ -528,8 +641,7 @@ export default function Pubblica() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            La copertina generata ha i colori dello slug «{bozza.slug}»: con un'immagine caricata
-            usaremo quella.
+            Carica una copertina per mostrarla nell'anteprima.
           </p>
         </aside>
       </div>

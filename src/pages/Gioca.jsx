@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import * as db from '@/lib/db'
 import * as storage from '@/lib/storage'
+import { filePerPiattaforma } from '@/lib/utils'
 import { Bottone } from '@/components/ui/bottone'
 import { usaTitoloPagina } from '@/lib/hooks'
 
@@ -39,10 +40,14 @@ export default function Gioca() {
         setProgetto(p)
         if (!p || !p.piattaforme?.includes('web')) return
         try {
-          if (!p.file_path) {
+          // Il file Web è quello dello slot «Web»; per i progetti vecchi
+          // (un file unico) si usa il file_path principale.
+          const rigaWeb = filePerPiattaforma(p, 'web')
+          const percorsoWeb = rigaWeb?.file_path ?? p.file_path
+          if (!percorsoWeb) {
             if (attivo) setErrore('Questo progetto non ha un file web collegato.')
           } else {
-            const url = await storage.urlDownload(p.file_path)
+            const url = await storage.urlDownload(percorsoWeb)
             if (attivo) setUrlFile(url)
           }
         } catch (e) {

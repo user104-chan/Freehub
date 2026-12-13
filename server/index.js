@@ -109,6 +109,78 @@ function slugDaTitolo(titolo) {
     .slice(0, 60) || 'progetto'
 }
 
+function slugDaTag(tag) {
+  return String(tag ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+function testoXml(valore) {
+  return String(valore ?? '').replace(/[&<>"']/g, (carattere) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+  })[carattere])
+}
+
+function testoFeed(valore) {
+  return String(valore ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!?\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/[#*_`>~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 500)
+}
+
+function basePubblica(req) {
+  return String(process.env.PUBLIC_SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '')
+}
+
+function feedRss({ titolo, descrizione, baseUrl, urlFeed, progetti }) {
+  const elementi = progetti.map((progetto) => {
+    const url = `${baseUrl}/p/${encodeURIComponent(progetto.slug)}`
+    const data = new Date(progetto.creato_il ?? Date.now())
+    return `<item><title>${testoXml(progetto.titolo)}</title><link>${testoXml(url)}</link><guid isPermaLink="true">${testoXml(url)}</guid><pubDate>${testoXml(Number.isNaN(data.getTime()) ? new Date().toUTCString() : data.toUTCString())}</pubDate><description>${testoXml(testoFeed(progetto.descrizione))}</description>${(progetto.tag ?? []).map((tag) => `<category>${testoXml(tag)}</category>`).join('')}</item>`
+  }).join('')
+  return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>${testoXml(titolo)}</title><link>${testoXml(baseUrl)}</link><description>${testoXml(descrizione)}</description><language>it-IT</language><lastBuildDate>${new Date().toUTCString()}</lastBuildDate><atom:link href="${testoXml(urlFeed)}" rel="self" type="application/rss+xml"/>${elementi}</channel></rss>`
+}
+
+function feedAtom({ titolo, descrizione, baseUrl, urlFeed, progetti }) {
+  const voci = progetti.map((progetto) => {
+    const url = `${baseUrl}/p/${encodeURIComponent(progetto.slug)}`
+    const data = new Date(progetto.creato_il ?? Date.now())
+    const iso = Number.isNaN(data.getTime()) ? new Date().toISOString() : data.toISOString()
+    return `<entry><title>${testoXml(progetto.titolo)}</title><id>${testoXml(url)}</id><link href="${testoXml(url)}"/><updated>${iso}</updated><summary>${testoXml(testoFeed(progetto.descrizione))}</summary>${(progetto.tag ?? []).map((tag) => `<category term="${testoXml(tag)}"/>`).join('')}</entry>`
+  }).join('')
+  return `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>${testoXml(titolo)}</title><id>${testoXml(urlFeed)}</id><link href="${testoXml(baseUrl)}"/><link rel="self" href="${testoXml(urlFeed)}"/><updated>${new Date().toISOString()}</updated><subtitle>${testoXml(descrizione)}</subtitle>${voci}</feed>`
+}
+
+async function inviaFeed(req, res, { tipo = null, username = null, percorso, titolo }) {
+  const db = database()
+  const filtro = { stato: 'approvato' }
+  if (tipo) filtro.tipo = tipo
+  let descrizione = 'Le ultime creazioni pubblicate su FreeHub.'
+  if (username) {
+    if (!supabasePubblico) throw erroreHttp(503, 'Supabase non configurato: impossibile risolvere il profilo.')
+    const { data: profilo, error } = await supabasePubblico
+      .from('profiles').select('id, nome').eq('username', username).maybeSingle()
+    if (error) throw erroreHttp(503, 'Non è stato possibile caricare il profilo Supabase.')
+    if (!profilo) throw erroreHttp(404, 'Creatore non trovato.')
+    filtro.autore_id = profilo.id
+    descrizione = `Le ultime creazioni pubblicate da ${profilo.nome || username} su FreeHub.`
+  }
+  const progetti = await db.collection('projects').find(filtro).sort({ creato_il: -1 }).limit(50).toArray()
+  const baseUrl = basePubblica(req)
+  const urlFeed = `${baseUrl}${percorso}`
+  const contenuto = req.query.format === 'atom'
+    ? feedAtom({ titolo, descrizione, baseUrl, urlFeed, progetti })
+    : feedRss({ titolo, descrizione, baseUrl, urlFeed, progetti })
+  res.set('Cache-Control', 'public, max-age=300')
+  res.type(req.query.format === 'atom' ? 'application/atom+xml' : 'application/rss+xml').send(contenuto)
+}
+
 async function slugDisponibile(collezione, titolo) {
   const base = slugDaTitolo(titolo)
   for (let numero = 1; numero <= 50; numero += 1) {
@@ -121,6 +193,61 @@ async function slugDisponibile(collezione, titolo) {
 function idValido(id) {
   return typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)
 }
+
+app.get('/feed.xml', endpoint(async (req, res) => {
+  await inviaFeed(req, res, { percorso: '/feed.xml', titolo: 'Nuovi progetti · FreeHub' })
+}))
+
+app.get('/feed/:tipo.xml', endpoint(async (req, res) => {
+  const tipi = { gioco: 'Giochi · FreeHub', app: 'App · FreeHub', libro: 'Libri · FreeHub' }
+  const tipo = req.params.tipo
+  if (!Object.hasOwn(tipi, tipo)) throw erroreHttp(404, 'Tipo di feed non trovato.')
+  await inviaFeed(req, res, { tipo, percorso: `/feed/${tipo}.xml`, titolo: tipi[tipo] })
+}))
+
+app.get('/u/:username/feed.xml', endpoint(async (req, res) => {
+  const username = req.params.username
+  await inviaFeed(req, res, {
+    username,
+    percorso: `/u/${encodeURIComponent(username)}/feed.xml`,
+    titolo: `Progetti di @${username} · FreeHub`,
+  })
+}))
+
+app.get('/sitemap.xml', endpoint(async (req, res) => {
+  const baseUrl = basePubblica(req)
+  const progetti = await database().collection('projects')
+    .find({ stato: 'approvato' }, { projection: { slug: 1, tag: 1, autore_id: 1, aggiornato_il: 1, creato_il: 1 } })
+    .sort({ creato_il: -1 })
+    .limit(5000)
+    .toArray()
+  const percorsi = new Map([
+    ['/', null], ['/esplora', null], ['/giochi', null], ['/app', null], ['/libri', null], ['/tag', null],
+  ])
+  for (const progetto of progetti) {
+    percorsi.set(`/p/${encodeURIComponent(progetto.slug)}`, progetto.aggiornato_il ?? progetto.creato_il)
+    for (const tag of progetto.tag ?? []) {
+      const slugTag = slugDaTag(tag)
+      if (slugTag) percorsi.set(`/tag/${encodeURIComponent(slugTag)}`, null)
+    }
+  }
+  const autori = [...new Set(progetti.map((progetto) => progetto.autore_id).filter(Boolean))]
+  if (supabasePubblico && autori.length) {
+    const { data: profili } = await supabasePubblico.from('profiles').select('username').in('id', autori)
+    for (const profilo of profili ?? []) {
+      if (profilo.username) percorsi.set(`/u/${encodeURIComponent(profilo.username)}`, null)
+    }
+  }
+  const voci = [...percorsi.entries()].map(([percorso, data]) => {
+    const ultimaModifica = data ? new Date(data) : null
+    const lastmod = ultimaModifica && !Number.isNaN(ultimaModifica.getTime())
+      ? `<lastmod>${ultimaModifica.toISOString()}</lastmod>`
+      : ''
+    return `<url><loc>${testoXml(`${baseUrl}${percorso}`)}</loc>${lastmod}</url>`
+  }).join('')
+  res.set('Cache-Control', 'public, max-age=300')
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${voci}</urlset>`)
+}))
 
 app.get('/api/health', endpoint(async (_req, res) => {
   if (!mongo) throw erroreHttp(503, 'MongoDB non configurato: aggiungere MONGODB_URI al file .env.')
@@ -201,6 +328,25 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
   })
   const statoAi = { basso: 'approvato', medio: 'in_attesa', alto: 'nascosto' }[giudizio.rischio]
 
+  // File per piattaforma (giochi e app): [{ piattaforma, file_path, file_nome, file_dimensione }].
+  // Si accettano solo piattaforme note e percorsi validi: il resto si scarta.
+  // «null» come piattaforma è riservato ai libri (file unico), che comunque non lo inviano.
+  const PIATTAFORME_VALIDE = ['mac', 'windows', 'linux', 'android', 'ios', 'web']
+  const files = (Array.isArray(corpo.files) ? corpo.files : [])
+    .filter(
+      (f) =>
+        f && PIATTAFORME_VALIDE.includes(f.piattaforma) &&
+        typeof f.file_path === 'string' && f.file_path.length <= 500 &&
+        typeof f.file_nome === 'string' && f.file_nome.length <= 200,
+    )
+    .slice(0, 6)
+    .map((f) => ({
+      piattaforma: f.piattaforma,
+      file_path: f.file_path,
+      file_nome: f.file_nome,
+      file_dimensione: Number.isFinite(Number(f.file_dimensione)) ? Number(f.file_dimensione) : 0,
+    }))
+
   const progetto = {
     id: randomUUID(),
     ...Object.fromEntries([
@@ -208,6 +354,8 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
       'tag', 'cover_path', 'immagini', 'file_path', 'file_nome', 'file_dimensione',
       'formati', 'piattaforme',
     ].filter((chiave) => corpo[chiave] !== undefined).map((chiave) => [chiave, corpo[chiave]])),
+    // Un file per sistema: resta vuoto per i libri
+    ...(files.length > 0 ? { files } : {}),
     slug,
     autore_id: req.account.id,
     stato: statoAi,
@@ -782,14 +930,39 @@ app.patch('/api/notifiche/leggi', routeProtetta(async (req, res) => {
   res.json({ ok: true })
 }))
 
-/* ── Libreria di lettura (Fase 4): ripresa e segnalibri, un record per libro ── */
+/* ── Libreria: stato, ripresa e segnalibri per i libri salvati ── */
+
+// Elenco dei libri nella libreria corrente, con il loro progresso.
+app.get('/api/reading', routeProtetta(async (req, res) => {
+  const db = database()
+  const letture = await db.collection('reading')
+    .find({ user_id: req.account.id })
+    .sort({ aggiornato_il: -1 })
+    .limit(200)
+    .toArray()
+  const ids = [...new Set(letture.map((lettura) => lettura.project_id))]
+  if (ids.length === 0) return res.json([])
+  const progetti = await db.collection('projects')
+    .find({ id: { $in: ids }, tipo: 'libro', stato: 'approvato' })
+    .toArray()
+  const conAutore = await conAutori(progetti.map(proiezione))
+  const perId = new Map(conAutore.map((progetto) => [progetto.id, progetto]))
+  res.json(letture.map((lettura) => ({
+    project_id: lettura.project_id,
+    posizione: lettura.posizione ?? null,
+    segnalibri: lettura.segnalibri ?? [],
+    stato: lettura.stato ?? 'in_corso',
+    aggiornato_il: lettura.aggiornato_il,
+    progetto: perId.get(lettura.project_id) ?? null,
+  })).filter((lettura) => lettura.progetto))
+}))
 
 // Riprende la lettura: posizione (CFI, pagina o percento) e segnalibri salvati.
 app.get('/api/reading/:projectId', routeProtetta(async (req, res) => {
   if (!idValido(req.params.projectId)) throw erroreHttp(400, 'Progetto non valido.')
   const lettura = await database().collection('reading').findOne(
     { user_id: req.account.id, project_id: req.params.projectId },
-    { projection: { _id: 0, posizione: 1, segnalibri: 1 } },
+    { projection: { _id: 0, posizione: 1, segnalibri: 1, stato: 1 } },
   )
   res.json(lettura ?? null)
 }))
@@ -808,7 +981,30 @@ app.put('/api/reading/:projectId', routeProtetta(async (req, res) => {
         segnalibri,
         aggiornato_il: new Date(),
       },
+      $setOnInsert: { stato: 'in_corso' },
     },
+    { upsert: true },
+  )
+  res.json({ ok: true })
+}))
+
+// Aggiorna lo stato di un libro: da leggere, in corso o terminato.
+app.patch('/api/reading/:projectId/status', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.projectId)) throw erroreHttp(400, 'Progetto non valido.')
+  const { stato } = req.body ?? {}
+  if (!['da_leggere', 'in_corso', 'terminato'].includes(stato)) {
+    throw erroreHttp(400, 'Stato della libreria non valido.')
+  }
+  const db = database()
+  const progetto = await db.collection('projects').findOne({
+    id: req.params.projectId,
+    tipo: 'libro',
+    stato: 'approvato',
+  }, { projection: { _id: 1 } })
+  if (!progetto) throw erroreHttp(404, 'Libro non trovato.')
+  await db.collection('reading').updateOne(
+    { user_id: req.account.id, project_id: req.params.projectId },
+    { $set: { stato, aggiornato_il: new Date() } },
     { upsert: true },
   )
   res.json({ ok: true })

@@ -181,7 +181,7 @@ export async function elencoProgetti(filtri = {}) {
   }
   const { data, error } = await supabase
     .from('projects')
-    .select('*, autore:profiles(*)')
+    .select('*, autore:profiles(*), files:project_files(*)')
     .eq('stato', 'approvato')
     .limit(500)
   if (error) throw new Error(messaggioErrore(error))
@@ -224,14 +224,14 @@ export async function progettoPerSlug(slug) {
   }
   const { data: p, error } = await supabase
     .from('projects')
-    .select('*, autore:profiles(*)')
+    .select('*, autore:profiles(*), files:project_files(*)')
     .eq('slug', slug)
     .maybeSingle()
   if (error) throw new Error(messaggioErrore(error))
   if (!p) return null
   const { data: righe, error: erroreCommenti } = await supabase
     .from('comments')
-    .select('*, autore:profiles(*)')
+    .select('*, autore:profiles(*), files:project_files(*)')
     .eq('project_id', p.id)
     .eq('nascosto', false)
     .order('creato_il', { ascending: true })
@@ -274,7 +274,7 @@ export async function autorePerUsername(username) {
   if (!profilo) return null
   const { data: progetti, error: erroreProgetti } = await supabase
     .from('projects')
-    .select('*, autore:profiles(*)')
+    .select('*, autore:profiles(*), files:project_files(*)')
     .eq('autore_id', profilo.id)
     .eq('stato', 'approvato')
     .order('creato_il', { ascending: false })
@@ -326,6 +326,22 @@ export async function pubblicaProgetto(dati, idUtente) {
     .select('id, slug, stato')
     .single()
   if (error) throw new Error(messaggioErrore(error))
+
+  // Giochi e app: un file per sistema, nella tabella collegata project_files.
+  // In file_path resta anche il primo file (non Web) per compatibilità.
+  const files = Array.isArray(dati.files) ? dati.files.filter((f) => f && f.piattaforma) : []
+  if (files.length > 0) {
+    const righe = files.map((f) => ({
+      project_id: data.id,
+      piattaforma: f.piattaforma,
+      file_path: f.file_path,
+      file_nome: f.file_nome,
+      file_dimensione: f.file_dimensione ?? 0,
+    }))
+    const { error: erroreFiles } = await supabase.from('project_files').insert(righe)
+    if (erroreFiles) throw new Error(messaggioErrore(erroreFiles))
+  }
+
   return { ...data, rischio: giudizio.rischio, motivo: giudizio.motivi.join('; ') || null }
 }
 
@@ -338,7 +354,7 @@ export async function elencoModerazione() {
   }
   const { data, error } = await supabase
     .from('projects')
-    .select('*, autore:profiles(*)')
+    .select('*, autore:profiles(*), files:project_files(*)')
     .in('stato', ['in_attesa', 'nascosto'])
     .order('creato_il', { ascending: true })
   if (error) throw new Error(messaggioErrore(error))
@@ -368,8 +384,14 @@ export async function eliminaProgetto(progetto) {
     const { error } = await supabase.from('projects').delete().eq('id', progetto.id)
     if (error) throw new Error(messaggioErrore(error))
   }
-  // Il database è già pulito: i file si possono rimuovere anche dopo
-  const percorsi = [progetto.cover_path, ...(progetto.immagini ?? []), progetto.file_path].filter(Boolean)
+  // Il database è già pulito: i file si possono rimuovere anche dopo.
+  // Con i progetti nuovi c'è un file per sistema: si tolgono tutti.
+  const percorsi = [
+    progetto.cover_path,
+    ...(progetto.immagini ?? []),
+    ...(progetto.files ?? []).map((f) => f.file_path),
+    progetto.file_path,
+  ].filter(Boolean)
   for (const percorso of percorsi) {
     try {
       const { eliminaFile } = await import('@/lib/storage')
@@ -562,7 +584,7 @@ export async function pubblicaCommento({ progettoId, testo, parentId = null, vot
       user_id: idUtente,
       nascosto: giudizio.rischio === 'alto',
     })
-    .select('*, autore:profiles(*)')
+    .select('*, autore:profiles(*), files:project_files(*)')
     .single()
   if (error) throw new Error(messaggioErrore(error))
   return { ...data, autore: personaDaProfilo(data.autore), risposte: [] }
@@ -656,7 +678,7 @@ export async function daiCreatoriSeguiti(idFollower = null) {
   if (idSeguiti.length === 0) return []
   const { data, error } = await supabase
     .from('projects')
-    .select('*, autore:profiles(*)')
+    .select('*, autore:profiles(*), files:project_files(*)')
     .in('autore_id', idSeguiti)
     .eq('stato', 'approvato')
     .order('creato_il', { ascending: false })
