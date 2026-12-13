@@ -18,7 +18,7 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 ## Requisiti
 
 - **Node.js 20.19 o successivo** (consigliata la versione LTS, include `npm`)
-- Un cluster su [MongoDB Atlas](https://cloud.mongodb.com/) per progetti, commenti e segnalazioni
+- **PocketBase** (incluso in `pocketbase/`): motore dati con SQLite, gira in locale e non dipende da servizi esterni
 - Un progetto su [Supabase](https://supabase.com) per accesso, profili/ruoli e archivio file
 
 Il catalogo parte vuoto: non sono inclusi progetti, profili, commenti o recensioni fittizi. Solo i contenuti pubblicati dagli utenti compaiono nel sito.
@@ -37,20 +37,37 @@ Altri comandi:
 ```bash
 npm run build     # crea la versione di produzione nella cartella dist/
 npm run preview   # prova la build di produzione in locale
+npm run pb        # avvia PocketBase (il database SQLite) su http://127.0.0.1:8090
+npm run pb:setup  # crea/aggiorna le collezioni del sito in PocketBase
 ```
 
-## Configurare MongoDB Atlas e Supabase
+## Configurare PocketBase e Supabase
 
-1. In Atlas, seleziona il cluster **Test** e crea un utente database con ruolo `readWrite` sul database `freehub`.
-2. In **Network Access**, consenti l'indirizzo IP del computer/server che eseguirà l'API. Evita `0.0.0.0/0`.
-3. Apri **Connect → Drivers → Node.js** e copia la stringa di connessione. In `.env`, inseriscila solo in `MONGODB_URI` (sostituisci `<password>`); imposta `MONGODB_DB=freehub`.
+Il database è **PocketBase**: un solo eseguibile con SQLite, API REST e pannello di amministrazione, tutto in `pocketbase/`. Non serve nessun servizio esterno per i dati.
+
+1. **PocketBase** è già scaricato. Se serve reinstallarlo (macOS Apple Silicon):
+   ```bash
+   curl -LO https://github.com/pocketbase/pocketbase/releases/download/v0.40.6/pocketbase_0.40.6_darwin_arm64.zip
+   unzip pocketbase_0.40.6_darwin_arm64.zip -d pocketbase && rm pocketbase_0.40.6_darwin_arm64.zip
+   chmod +x pocketbase/pocketbase
+   ```
+2. Avvia il database e crea le sue collezioni (idempotente: si può rilanciare):
+   ```bash
+   npm run pb        # PocketBase in ascolto su http://127.0.0.1:8090
+   npm run pb:setup  # crea le 9 collezioni del sito con indici e regole
+   ```
+3. Crea l'**account amministratore di PocketBase** (una volta sola; serve anche a `.env`):
+   ```bash
+   ./pocketbase/pocketbase superuser upsert admin@freehub.local una-password-lunga
+   ```
+   Poi metti le stesse credenziali in `.env` (`PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD`). Il pannello di amministrazione è su `http://127.0.0.1:8090/_/`.
 4. Crea/configura il progetto Supabase come prima. Esegui [`schema.sql`](schema.sql) dall'SQL Editor e compila `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` dal pannello **Project Settings → API**.
 5. Copia `.env.example` in `.env`, completa i valori e avvia:
    ```bash
    npm install
    npm run dev
    ```
-   Vite avvia il sito e l'API Node; l'API verifica l'accesso Supabase e si collega ad Atlas. Puoi controllarla su `http://127.0.0.1:3001/api/health`.
+   Vite avvia il sito e l'API Node; l'API verifica l'accesso Supabase e si collega a PocketBase. Puoi controllarla su `http://127.0.0.1:3001/api/health`.
 6. **Registrati** dal sito (`Accedi → Registrati`). Se Supabase chiede la conferma via email, troverai il messaggio in casella; per provare subito puoi disattivarla in Authentication → Providers → Email → «Confirm email».
 7. **Diventa admin** (una volta sola): nel SQL Editor, sostituisci il tuo username ed esegui:
    ```sql
@@ -58,7 +75,9 @@ npm run preview   # prova la build di produzione in locale
    ```
    Poi apri `/admin` per approvare i progetti in attesa.
 
-La stringa Atlas resta solo nel processo Node: non usare `VITE_MONGODB_URI` e non inserirla nel codice del browser. Supabase conserva account, profili/ruoli e file; MongoDB conserva progetti, commenti e segnalazioni. I progetti creati in un vecchio database Supabase non vengono copiati automaticamente.
+Le credenziali superuser di PocketBase restano solo nel processo Node: non usare `VITE_PB_*` e non inserirle nel codice del browser. Supabase conserva account, profili/ruoli e file; PocketBase (SQLite, file `pocketbase/pb_data/`) conserva progetti, commenti, like, segnalazioni e notifiche. Il browser parla solo con l'API del sito (`/api`), mai direttamente con PocketBase.
+
+**Migrare i dati**: il passaggio da MongoDB a PocketBase non copia automaticamente i vecchi documenti; con il catalogo vuoto non serve migrare nulla. Se in futuro servirà, i dati Atlas restano scaricabili dalla dashboard di Atlas (esportazione JSON/CSV).
 
 ### Come funziona la pubblicazione
 
@@ -170,13 +189,20 @@ FreeHub/
 │   │   └── …                   Copertina, CardProgetto, banner, chips…
 │   └── pages/                  Home, Esplora, ListaTipo, Progetto, Accedi, Pubblica,
 │                               Admin, Profilo, Preferiti, Impostazioni, InArrivo, NonTrovata
+├── server/                     API Node (Express) usata dal sito via /api
+│   ├── index.js                Le rotte: progetti, like, commenti, segui, admin…
+│   ├── pb-mongo.mjs            Livello compatibile MongoDB sopra PocketBase (REST)
+│   ├── pb-setup.mjs            Crea/aggiorna collezioni e indici in PocketBase
+│   └── clamav.js               Scansione antivirus opzionale (protocollo INSTREAM)
+├── pocketbase/                 PocketBase (eseguibile + pb_data con il file SQLite,
+│                               non è nel repository: vedi «Requisiti»)
 ├── .env.example                Modello delle variabili d'ambiente
 └── LICENSE                     Licenza MIT
 ```
 
 ## Il livello dati (vincolo «un solo livello»)
 
-Tutte le pagine passano da `src/lib/db.js` e per i file da `src/lib/storage.js`. Il browser usa l'API Node per i dati MongoDB; le pagine non ricevono mai la URI Atlas. Senza backend configurato il catalogo è vuoto; Supabase resta responsabile di account, profili/ruoli e archivio file.
+Tutte le pagine passano da `src/lib/db.js` e per i file da `src/lib/storage.js`. Il browser usa l'API Node per i dati; le pagine non vedono mai le credenziali del database. Dietro l'API c'è **PocketBase (SQLite)**: `server/pb-mongo.mjs` traduce le chiamate (find, updateOne, `$inc`…) in richieste REST verso PocketBase, `server/pb-setup.mjs` ne definisce collezioni e indici. Senza backend configurato il catalogo è vuoto; Supabase resta responsabile di account, profili/ruoli e archivio file.
 
 Il punteggio «Di tendenza» esiste in due forme identiche: in JavaScript in `src/lib/trending.js` e in SQL in `schema.sql` (funzione `punteggio_tendenza`):
 
@@ -188,13 +214,13 @@ punteggio = (like*1 + commenti*2 + download*0.5) / (ore_dalla_pubblicazione + 2)
 
 1. `npm run build` produce la cartella `dist/`.
 2. Su Pages collega il repository: comando di build `npm run build`, cartella `dist`.
-3. Cloudflare Pages statico serve solo il frontend: per la modalità MongoDB pubblica anche `server/index.js` su un host Node e inoltra `/api` a quel servizio; configura lì `MONGODB_URI`, `MONGODB_DB`, `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`. Non mettere `MONGODB_URI` nelle variabili `VITE_*`.
+3. Cloudflare Pages statico serve solo il frontend: pubblica anche `server/index.js` e PocketBase su un host Node e inoltra `/api` a quel servizio; configura lì `PB_URL`, `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD`, `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`. Non mettere le credenziali PocketBase nelle variabili `VITE_*` (in produzione `pb_data/` va su disco persistente e va fatto un backup regolare).
 4. Il file `public/_redirects` è già pronto per le rotte frontend. Un dominio personale si collega dopo, senza cambiare il codice.
 
 ## Scelte fatte (e perché, in una riga)
 
 - **Licenza MIT**: la più semplice tra le due proposte dalle specifiche.
-- **Database server-side**: MongoDB Atlas è raggiunto solo dall'API Node; auth e file restano in Supabase.
+- **Database server-side**: PocketBase (SQLite) è raggiunta solo dall'API Node (regole chiuse al superuser); auth e file restano in Supabase.
 - **Catalogo reale**: abilita il backend con `.env`; senza configurazione non vengono caricati dati fittizi.
 - **Supabase Storage come archivio predefinito**: la via più semplice e gratuita per provare subito; il passaggio a Cloudflare R2 con URL firmati è già pronto (`VITE_ARCHIVIO=r2`).
 - **Copertine**: il sito mostra immagini caricate dagli autori; in loro assenza appare un segnaposto neutro, non un'immagine sintetica.

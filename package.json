@@ -11,6 +11,8 @@
     "dev": "vite",
     "dev:web": "vite",
     "dev:api": "node --watch server/index.js",
+    "pb": "pocketbase/pocketbase serve --http=127.0.0.1:8090",
+    "pb:setup": "node server/pb-setup.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },

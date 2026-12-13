@@ -1,21 +1,23 @@
 import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 import express from 'express'
-import { MongoClient, ServerApiVersion } from 'mongodb'
+import { apriPocketBase } from './pb-mongo.mjs'
 import { createClient } from '@supabase/supabase-js'
 import { valutaContenuto } from '../src/lib/moderazione.js'
 import { scansionaBuffer } from './clamav.js'
 
 const app = express()
 const porta = Number(process.env.PORT ?? 3001)
-const uriMongo = process.env.MONGODB_URI
-const nomeDatabase = process.env.MONGODB_DB ?? 'freehub'
+// PocketBase (SQLite) è il motore dati dietro questa API: resta dietro le
+// quinte, il browser parla solo con /api (vincolo «tutto avviene sul sito»).
+const pb = apriPocketBase({
+  url: process.env.PB_URL ?? 'http://127.0.0.1:8090',
+  email: process.env.PB_SUPERUSER_EMAIL,
+  password: process.env.PB_SUPERUSER_PASSWORD,
+})
 const urlSupabase = process.env.VITE_SUPABASE_URL
 const chiaveAnonSupabase = process.env.VITE_SUPABASE_ANON_KEY
 
-const mongo = uriMongo ? new MongoClient(uriMongo, {
-  serverApi: { version: ServerApiVersion.v1, strict: true, deprecationErrors: true },
-}) : null
 const supabasePubblico = urlSupabase && chiaveAnonSupabase ? createClient(urlSupabase, chiaveAnonSupabase, {
   auth: { autoRefreshToken: false, persistSession: false },
 }) : null
@@ -23,8 +25,13 @@ const supabasePubblico = urlSupabase && chiaveAnonSupabase ? createClient(urlSup
 app.use(express.json({ limit: '1mb' }))
 
 function database() {
-  if (!mongo) throw erroreHttp(503, 'MongoDB non configurato: aggiungere MONGODB_URI al file .env.')
-  return mongo.db(nomeDatabase)
+  if (!pb) {
+    throw erroreHttp(
+      503,
+      'PocketBase non configurata: aggiungere PB_SUPERUSER_EMAIL e PB_SUPERUSER_PASSWORD al file .env.',
+    )
+  }
+  return pb.db()
 }
 
 function erroreHttp(status, message) {
@@ -250,9 +257,11 @@ app.get('/sitemap.xml', endpoint(async (req, res) => {
 }))
 
 app.get('/api/health', endpoint(async (_req, res) => {
-  if (!mongo) throw erroreHttp(503, 'MongoDB non configurato: aggiungere MONGODB_URI al file .env.')
-  await database().command({ ping: 1 })
-  res.json({ status: 'ok', database: nomeDatabase })
+  if (!pb) {
+    throw erroreHttp(503, 'PocketBase non configurata: aggiungere PB_SUPERUSER_EMAIL e PB_SUPERUSER_PASSWORD al file .env.')
+  }
+  if (!(await pb.salute())) throw erroreHttp(503, 'PocketBase non raggiungibile: avviala con «npm run pb».')
+  res.json({ status: 'ok', database: 'PocketBase (SQLite)' })
 }))
 
 app.get('/api/projects', endpoint(async (_req, res) => {
@@ -1019,45 +1028,27 @@ app.use((errore, _req, res, _next) => {
 })
 
 async function avvia() {
-  if (mongo) {
-    await mongo.connect()
-    const db = database()
-    await Promise.all([
-      db.collection('projects').createIndex({ id: 1 }, { unique: true }),
-      db.collection('projects').createIndex({ slug: 1 }, { unique: true }),
-      db.collection('projects').createIndex({ stato: 1, creato_il: -1 }),
-      db.collection('projects').createIndex({ autore_id: 1, stato: 1 }),
-      db.collection('comments').createIndex({ project_id: 1, creato_il: 1 }),
-      db.collection('comments').createIndex({ id: 1 }, { unique: true }),
-      db.collection('comments').createIndex({ parent_id: 1 }),
-      db.collection('likes').createIndex({ user_id: 1, project_id: 1 }, { unique: true }),
-      db.collection('likes').createIndex({ user_id: 1, creato_il: -1 }),
-      db.collection('follows').createIndex({ follower_id: 1, seguito_id: 1 }, { unique: true }),
-      db.collection('follows').createIndex({ seguito_id: 1 }),
-      db.collection('reading').createIndex({ user_id: 1, project_id: 1 }, { unique: true }),
-      db.collection('reports').createIndex({ id: 1 }, { unique: true }),
-      // Fase 6: interazioni («Per te») e notifiche (campanella)
-      db.collection('interazioni').createIndex({ user_id: 1, creato_il: -1 }),
-      db.collection('notifiche').createIndex({ user_id: 1, creato_il: -1 }),
-    ])
-    console.log(`MongoDB collegato al database "${nomeDatabase}".`)
+  if (pb) {
+    // Attende PocketBase e fa il login superuser (le collezioni le crea
+    // «npm run pb:setup», con gli indici unici al posto dei createIndex Mongo).
+    await pb.pronta()
+    console.log('PocketBase collegata (SQLite): pannello di amministrazione su http://127.0.0.1:8090/_/.')
   } else {
-    console.warn('MongoDB non configurato; aggiungere MONGODB_URI per abilitare i dati reali.')
+    console.warn('PocketBase non configurata; aggiungere PB_SUPERUSER_EMAIL e PB_SUPERUSER_PASSWORD al file .env.')
   }
   app.listen(porta, '0.0.0.0', () => {
     console.log(`FreeHub API in ascolto su http://127.0.0.1:${porta}`)
   })
 }
 
-avvia().catch(async (errore) => {
+avvia().catch((errore) => {
   console.error('Avvio FreeHub API non riuscito:', errore.message)
-  await mongo?.close()
   process.exitCode = 1
 })
 
 for (const segnale of ['SIGINT', 'SIGTERM']) {
-  process.on(segnale, async () => {
-    await mongo?.close()
+  process.on(segnale, () => {
+    // PocketBase si usa via HTTP: niente connessioni da chiudere.
     process.exit(0)
   })
 }

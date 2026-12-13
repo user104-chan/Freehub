@@ -2,6 +2,9 @@
 node_modules
 dist
 
+# PocketBase: eseguibile e database locale (pb_data contiene il file SQLite)
+pocketbase/
+
 # Variabili d'ambiente (mai nel repository!)
 .env
 .env.*
