@@ -78,11 +78,16 @@ const COLLEZIONI = [
     nome: 'likes',
     campi: [
       ['user_id', 'text', true],
-      ['project_id', 'text', true],
+      ['project_id', 'text'],
+      // Like anche sui commenti: uno dei due id è sempre vuoto (check XOR in schema.sql).
+      ['comment_id', 'text'],
       ['creato_il', 'text'],
     ],
     indici: [
-      'CREATE UNIQUE INDEX idx_likes_coppia ON likes (user_id, project_id)',
+      // Indici parziali: l'unique vale solo sulla metà compilata, così un
+      // utente può mettere like a più commenti senza urtare la coppia progetto.
+      "CREATE UNIQUE INDEX idx_likes_coppia ON likes (user_id, project_id) WHERE project_id != ''",
+      "CREATE UNIQUE INDEX idx_likes_comment ON likes (user_id, comment_id) WHERE comment_id != ''",
       'CREATE INDEX idx_likes_utente ON likes (user_id, creato_il)',
     ],
   },

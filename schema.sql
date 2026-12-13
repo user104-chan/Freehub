@@ -64,6 +64,12 @@ create index if not exists projects_autore_idx  on public.projects (autore_id);
 alter table public.projects add column if not exists punteggio_ai numeric;
 alter table public.projects add column if not exists motivo_ai    text;
 
+-- (Fase 6, opzionale) Esito della scansione antivirus del file, quando il
+-- modulo ClamAV verrà attivato: esito leggibile («pulito», «infetto», …)
+-- e momento della scansione. Colonne innocue finché non serve.
+alter table public.projects add column if not exists scan_clamav text;
+alter table public.projects add column if not exists scanato_il  timestamptz;
+
 -- ─────────────────────────────────────────────────────────────────────
 -- 3. LIKE — uno per utente per progetto
 -- ─────────────────────────────────────────────────────────────────────
