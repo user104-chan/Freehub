@@ -77,9 +77,8 @@ export default function Notifiche() {
       <div className="mx-auto max-w-md py-16 text-center">
         <h1 className="text-xl font-bold">Le notifiche servono un account</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Stai usando la modalità demo con i dati di esempio. Configura Supabase nel file{' '}
-          <code>.env</code> (istruzioni nel README): like, commenti e «Segui» ricevuti
-          compariranno qui.
+          Il backend non è configurato. Collega Supabase nel file <code>.env</code> seguendo le
+          istruzioni nel README: like, commenti e «Segui» ricevuti compariranno qui.
         </p>
         <Bottone comeFiglio variante="contorno" className="mt-6">
           <Link to="/esplora">Vai a Esplora</Link>

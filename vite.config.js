@@ -17,6 +17,10 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://127.0.0.1:3001',
+      '/feed.xml': 'http://127.0.0.1:3001',
+      '/feed': 'http://127.0.0.1:3001',
+      '^/u/[^/]+/feed\\.xml$': 'http://127.0.0.1:3001',
+      '/sitemap.xml': 'http://127.0.0.1:3001',
     },
   },
 })

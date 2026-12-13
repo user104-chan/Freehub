@@ -436,10 +436,8 @@ export default function Leggi() {
         if (!attivo) return
         setProgetto(p)
         if (!p || p.tipo !== 'libro') return
-        if (modalitaDati === 'demo') {
-          // In demo i libri non hanno un file vero: si usa il PDF di esempio
-          setUrlFile('/esempi/libro-demo.pdf')
-          setFormato('pdf')
+        if (!p.file_path) {
+          if (attivo) setErroreLettore('Questo libro non ha un file caricato.')
           return
         }
         setFormato(estensioneDa(p.file_path || p.file_nome) || (p.formati?.[0] ?? null))
@@ -462,6 +460,9 @@ export default function Leggi() {
   useEffect(() => {
     if (!progetto?.id) return
     let attivo = true
+    if (salvataggioAttivo && progetto.tipo === 'libro') {
+      db.impostaStatoLettura(progetto.id, utente.id, 'in_corso').catch(() => {})
+    }
     db.leggiLettura(progetto.id, utente?.id)
       .then((lettura) => {
         if (attivo && lettura) {
@@ -473,7 +474,7 @@ export default function Leggi() {
     return () => {
       attivo = false
     }
-  }, [progetto?.id, utente?.id])
+  }, [progetto?.id, progetto?.tipo, utente?.id, salvataggioAttivo])
 
   // Salva posizione e segnalibri (con un breve ritardo, ogni volta che cambiano)
   useEffect(() => {

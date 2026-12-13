@@ -86,7 +86,7 @@ export default function Accedi() {
         <p className="mt-2 text-sm text-muted-foreground">
           Per registrarti e accedere serve Supabase: aggiungi <code>VITE_SUPABASE_URL</code> e{' '}
           <code>VITE_SUPABASE_ANON_KEY</code> nel file <code>.env</code> (istruzioni nel README).
-          Nel frattempo puoi navigare il catalogo con i dati di esempio.
+          Il catalogo mostra solo i progetti pubblicati dagli utenti.
         </p>
         <Bottone comeFiglio variante="contorno" className="mt-6">
           <Link to="/">Torna alla home</Link>

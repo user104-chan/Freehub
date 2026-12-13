@@ -14,8 +14,9 @@ import Preferiti from '@/pages/Preferiti'
 import Notifiche from '@/pages/Notifiche'
 import Leggi from '@/pages/Leggi'
 import Gioca from '@/pages/Gioca'
-import InArrivo from '@/pages/InArrivo'
+import Libreria from '@/pages/Libreria'
 import NonTrovata from '@/pages/NonTrovata'
+import Tag from '@/pages/Tag'
 
 // Riporta lo scroll in cima quando si cambia pagina
 function TornaInCima() {
@@ -40,6 +41,8 @@ export default function App() {
         <Route path="/app" element={<ListaTipo tipo="app" />} />
         <Route path="/libri" element={<ListaTipo tipo="libro" />} />
         <Route path="/p/:slug" element={<Progetto />} />
+        <Route path="/tag" element={<Tag />} />
+        <Route path="/tag/:nome" element={<Tag />} />
 
         {/* Fase 2 — Account e pubblicazione */}
         <Route path="/accedi" element={<Accedi />} />
@@ -59,16 +62,7 @@ export default function App() {
         <Route path="/gioca/:slug" element={<Gioca />} />
 
         {/* Fasi successive — per ora un biglietto «in arrivo» */}
-        <Route
-          path="/libreria"
-          element={
-            <InArrivo
-              titolo="La tua libreria"
-              fase={4}
-              testo="I libri salvati, quello che stai leggendo e quelli finiti."
-            />
-          }
-        />
+        <Route path="/libreria" element={<Libreria />} />
         <Route path="*" element={<NonTrovata />} />
       </Routes>
     </Layout>

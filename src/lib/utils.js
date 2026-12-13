@@ -6,6 +6,16 @@ export function cn(...classi) {
   return twMerge(clsx(classi))
 }
 
+// Slug stabile per tag, usato negli URL pubblici e nella sitemap.
+export function slugPerTag(tag) {
+  return String(tag ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
 // 1520 → «1.5k», 2340000 → «2.3M», 87 → «87»
 export function formattaNumero(numero) {
   if (numero >= 1_000_000) return `${(numero / 1_000_000).toFixed(1).replace('.0', '')}M`
@@ -35,13 +45,6 @@ export function tempoTrascorso(dataIso) {
   const mesi = Math.floor(giorni / 30)
   if (mesi < 12) return `${mesi} ${mesi === 1 ? 'mese' : 'mesi'} fa`
   return new Date(dataIso).toLocaleDateString('it-IT')
-}
-
-// Data di «n giorni fa» in formato ISO (usata nei dati di esempio)
-export function giorniFa(numeroGiorni) {
-  const data = new Date()
-  data.setDate(data.getDate() - numeroGiorni)
-  return data.toISOString()
 }
 
 // Individua il sistema dell'utente per il pulsante «Installa»

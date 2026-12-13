@@ -44,9 +44,8 @@ export default function Preferiti() {
       <div className="mx-auto max-w-md py-16 text-center">
         <h1 className="text-xl font-bold">I preferiti servono un account</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Stai usando la modalità demo con i dati di esempio. Configura Supabase (e, se vuoi,
-          MongoDB) nel file <code>.env</code>: tutte le istruzioni sono nel README, poi i like
-          resteranno salvati nel tuo account.
+          Il backend non è configurato. Collega Supabase (e MongoDB per il catalogo) nel file{' '}
+          <code>.env</code> seguendo le istruzioni nel README: poi i like resteranno salvati nel tuo account.
         </p>
         <Bottone comeFiglio variante="contorno" className="mt-6">
           <Link to="/esplora">Vai a Esplora</Link>

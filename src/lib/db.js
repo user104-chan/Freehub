@@ -3,8 +3,7 @@
  * (vincolo n. 5 delle specifiche).
  *
  * Due modalità, UNA STESSA API per le pagine:
- *  - 'demo'     : nessuna chiave configurata → dati di esempio in memoria
- *                 (perfetto per provare il catalogo senza setup);
+ *  - 'demo'     : nessun backend configurato → catalogo vuoto, senza dati fittizi;
  *  - 'mongodb'  : API Node server-side → dati applicativi in MongoDB Atlas.
  *  - 'supabase' : modalità precedente con dati applicativi in Postgres.
  *
@@ -12,7 +11,6 @@
  * nelle due modalità, così le pagine non sanno in quale modalità si trova il sito.
  */
 
-import { autoriEsempio, commentiEsempio, progettiEsempio } from '@/data/progetti-esempio'
 import { punteggioTendenza, punteggioConsiglio } from '@/lib/trending'
 import { valutaContenuto } from '@/lib/moderazione'
 import { supabase, modalitaDati as MODALITA } from '@/lib/supabase'
@@ -165,31 +163,8 @@ function elaboraProgetto(riga) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
-   MODALITÀ DEMO — i dati di esempio, come in Fase 1
+   MODALITÀ SENZA BACKEND — nessun contenuto fittizio
    ════════════════════════════════════════════════════════════════════ */
-
-const RITARDO_MS = 120
-
-function attendi(ms = RITARDO_MS) {
-  return new Promise((risolvi) => setTimeout(risolvi, ms))
-}
-
-function demoApprovati() {
-  return progettiEsempio
-    .filter((p) => p.stato === 'approvato')
-    .map((p) => ({ ...p, autore: autoriEsempio.find((a) => a.id === p.autore_id) ?? null }))
-}
-
-function demoCommentiConAutore(commenti) {
-  return commenti.map((c) => ({
-    ...c,
-    autore: autoriEsempio.find((a) => a.id === c.autore_id) ?? null,
-    risposte: (c.risposte ?? []).map((r) => ({
-      ...r,
-      autore: autoriEsempio.find((a) => a.id === r.autore_id) ?? null,
-    })),
-  }))
-}
 
 const RICHIEDE_SUPABASE = 'Questa funzione richiede un account configurato: completa .env (vedi README).'
 
@@ -199,10 +174,7 @@ const RICHIEDE_SUPABASE = 'Questa funzione richiede un account configurato: comp
 
 /** Elenco dei progetti con filtri e ordinamento. */
 export async function elencoProgetti(filtri = {}) {
-  if (DEMO) {
-    await attendi()
-    return filtraEOrdina(demoApprovati(), filtri)
-  }
+  if (DEMO) return []
   if (MONGODB) {
     const righe = await richiestaMongo('/projects')
     return filtraEOrdina(righe.map(elaboraProgetto), filtri)
@@ -218,13 +190,6 @@ export async function elencoProgetti(filtri = {}) {
 
 /** Progetti «In evidenza» per il banner della home. */
 export async function progettiInEvidenza(limite = 3) {
-  if (DEMO) {
-    await attendi()
-    return demoApprovati()
-      .filter((p) => p.in_evidenza)
-      .sort((a, b) => punteggioTendenza(b) - punteggioTendenza(a))
-      .slice(0, limite)
-  }
   const tutti = await elencoProgetti({})
   return tutti
     .filter((p) => p.in_evidenza)
@@ -234,12 +199,6 @@ export async function progettiInEvidenza(limite = 3) {
 
 /** Righe «Di tendenza» della home. */
 export async function diTendenza(limite = 10) {
-  if (DEMO) {
-    await attendi()
-    return demoApprovati()
-      .sort((a, b) => punteggioTendenza(b) - punteggioTendenza(a))
-      .slice(0, limite)
-  }
   const tutti = await elencoProgetti({})
   return tutti
     .sort((a, b) => punteggioTendenza(b) - punteggioTendenza(a))
@@ -248,25 +207,13 @@ export async function diTendenza(limite = 10) {
 
 /** Righe «Novità» della home. */
 export async function novita(limite = 10) {
-  if (DEMO) {
-    await attendi()
-    return demoApprovati()
-      .sort((a, b) => new Date(b.creato_il) - new Date(a.creato_il))
-      .slice(0, limite)
-  }
   const tutti = await elencoProgetti({ ordine: 'novita' })
   return tutti.slice(0, limite)
 }
 
 /** Un singolo progetto col suo slug; null se non esiste o non è visibile. */
 export async function progettoPerSlug(slug) {
-  if (DEMO) {
-    await attendi()
-    const p = progettiEsempio.find((x) => x.slug === slug && x.stato === 'approvato')
-    if (!p) return null
-    const commenti = demoCommentiConAutore(commentiEsempio[slug] ?? [])
-    return { ...p, autore: autoriEsempio.find((a) => a.id === p.autore_id) ?? null, commenti }
-  }
+  if (DEMO) return null
   if (MONGODB) {
     const progetto = await richiestaMongo(`/projects/slug/${encodeURIComponent(slug)}`)
     if (!progetto) return null
@@ -300,12 +247,7 @@ export async function commentiPerProgetto(slug) {
 
 /** Tutti i tag del catalogo, in ordine alfabetico (per i filtri di Esplora). */
 export async function elencoTag() {
-  if (DEMO) {
-    await attendi(30)
-    const insieme = new Set()
-    for (const p of progettiEsempio) for (const t of p.tag ?? []) insieme.add(t)
-    return [...insieme].sort((a, b) => a.localeCompare(b, 'it'))
-  }
+  if (DEMO) return []
   const tutti = await elencoProgetti({})
   const insieme = new Set()
   for (const p of tutti) for (const t of p.tag ?? []) insieme.add(t)
@@ -314,15 +256,7 @@ export async function elencoTag() {
 
 /** Profilo pubblico + progetti approvati di un autore, dal suo username. */
 export async function autorePerUsername(username) {
-  if (DEMO) {
-    await attendi()
-    const autore = autoriEsempio.find((a) => a.username === username)
-    if (!autore) return null
-    return {
-      persona: autore,
-      progetti: demoApprovati().filter((p) => p.autore_id === autore.id),
-    }
-  }
+  if (DEMO) return null
   if (MONGODB) {
     const risultato = await richiestaMongo(`/authors/${encodeURIComponent(username)}`)
     if (!risultato) return null
@@ -679,10 +613,7 @@ export async function cambiaSegui(idPersona, idFollower) {
 
 /** Contatori del profilo: quanti seguaci, quanti seguiti, e se lo segui già. */
 export async function statisticheSeguito(idPersona, idUtenteCorrente = null) {
-  if (DEMO) {
-    await attendi(30)
-    return { seguaci: 0, seguiti: 0, seguitoDaMe: false }
-  }
+  if (DEMO) return { seguaci: 0, seguiti: 0, seguitoDaMe: false }
   if (MONGODB) {
     return richiestaMongo(`/users/${encodeURIComponent(idPersona)}/follow-stats`)
   }
@@ -710,10 +641,7 @@ export async function statisticheSeguito(idPersona, idUtenteCorrente = null) {
 /** Riga «Dai creatori che segui»: i nuovi progetti di chi segui, dal più recente.
  *  Senza utente (o in demo) resta una lista vuota: la home mostra una nota. */
 export async function daiCreatoriSeguiti(idFollower = null) {
-  if (DEMO || !idFollower) {
-    await attendi()
-    return []
-  }
+  if (DEMO || !idFollower) return []
   if (MONGODB) {
     const righe = await richiestaMongo('/feed/seguiti')
     return righe.map(elaboraProgetto)
@@ -743,23 +671,60 @@ export async function daiCreatoriSeguiti(idFollower = null) {
    In demo, o senza account, si salta in silenzio: si può comunque leggere.
    ════════════════════════════════════════════════════════════════════ */
 
-/** Riprende una lettura: { posizione, segnalibri } oppure null se mai aperta. */
+/** Riprende una lettura: { posizione, segnalibri, stato } oppure null se mai aperta. */
 export async function leggiLettura(idProgetto, idUtente) {
-  if (DEMO || !idUtente) {
-    await attendi(30)
-    return null
-  }
+  if (DEMO || !idUtente) return null
   if (MONGODB) {
     return richiestaMongo(`/reading/${encodeURIComponent(idProgetto)}`)
   }
   const { data, error } = await supabase
     .from('reading')
-    .select('posizione, segnalibri')
+    .select('posizione, segnalibri, stato')
     .eq('user_id', idUtente)
     .eq('project_id', idProgetto)
     .maybeSingle()
   if (error) throw new Error(messaggioErrore(error))
   return data ?? null
+}
+
+/** Elenco di libri e progressi della libreria personale. */
+export async function elencoLibreria(idUtente) {
+  if (DEMO || !idUtente) return []
+  if (MONGODB) {
+    const righe = await richiestaMongo('/reading')
+    return righe.map((riga) => ({ ...riga, progetto: riga.progetto ? elaboraProgetto(riga.progetto) : null }))
+      .filter((riga) => riga.progetto)
+  }
+  const { data, error } = await supabase
+    .from('reading')
+    .select('project_id, posizione, segnalibri, stato, aggiornato_il, progetto:projects(*, autore:profiles(*))')
+    .eq('user_id', idUtente)
+    .order('aggiornato_il', { ascending: false })
+  if (error) throw new Error(messaggioErrore(error))
+  return (data ?? [])
+    .filter((riga) => riga.progetto?.tipo === 'libro' && riga.progetto.stato === 'approvato')
+    .map((riga) => ({ ...riga, progetto: elaboraProgetto(riga.progetto) }))
+}
+
+/** Aggiunge un libro alla libreria o ne cambia lo stato di lettura. */
+export async function impostaStatoLettura(idProgetto, idUtente, stato) {
+  const statiValidi = ['da_leggere', 'in_corso', 'terminato']
+  if (!statiValidi.includes(stato)) throw new Error('Stato della libreria non valido.')
+  if (DEMO || !idUtente) throw new Error(RICHIEDE_SUPABASE)
+  if (MONGODB) {
+    await richiestaMongo(`/reading/${encodeURIComponent(idProgetto)}/status`, {
+      method: 'PATCH',
+      body: { stato },
+    })
+    return
+  }
+  const { error } = await supabase.from('reading').upsert({
+    user_id: idUtente,
+    project_id: idProgetto,
+    stato,
+    aggiornato_il: new Date().toISOString(),
+  })
+  if (error) throw new Error(messaggioErrore(error))
 }
 
 /** Salva posizione e segnalibri della lettura corrente (crea o aggiorna). */
@@ -772,6 +737,13 @@ export async function salvaLettura(idProgetto, idUtente, posizione, segnalibri) 
     })
     return
   }
+  const { data: letturaEsistente, error: erroreLettura } = await supabase
+    .from('reading')
+    .select('stato')
+    .eq('user_id', idUtente)
+    .eq('project_id', idProgetto)
+    .maybeSingle()
+  if (erroreLettura) throw new Error(messaggioErrore(erroreLettura))
   const { error } = await supabase
     .from('reading')
     .upsert({
@@ -779,6 +751,7 @@ export async function salvaLettura(idProgetto, idUtente, posizione, segnalibri) 
       project_id: idProgetto,
       posizione,
       segnalibri,
+      stato: letturaEsistente?.stato ?? 'in_corso',
       aggiornato_il: new Date().toISOString(),
     })
   if (error) throw new Error(messaggioErrore(error))

@@ -8,7 +8,7 @@
   },
   "description": "FreeHub — condividi giochi, app e libri: installa, leggi, commenta. Gratis e open source.",
   "scripts": {
-    "dev": "concurrently --kill-others-on-fail \"vite\" \"node --watch server/index.js\"",
+    "dev": "vite",
     "dev:web": "vite",
     "dev:api": "node --watch server/index.js",
     "build": "vite build",

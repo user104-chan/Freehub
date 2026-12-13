@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   BookOpen,
+  BookmarkPlus,
   Check,
   ChevronDown,
   Download,
@@ -26,7 +27,7 @@ import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
 import { BadgeTipo } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import Copertina, { gradientePerSlug } from '@/components/Copertina'
+import Copertina from '@/components/Copertina'
 import Avatar from '@/components/Avatar'
 import CardProgetto from '@/components/CardProgetto'
 import {
@@ -215,7 +216,31 @@ export default function Progetto() {
     }
   }, [slug, tentativo])
 
-  usaTitoloPagina(progetto ? `${progetto.titolo} · FreeHub` : 'FreeHub')
+  const descrizioneSeo = progetto?.descrizione
+    ?.replace(/[#*_`>\[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300)
+  const tipoSchema = progetto?.tipo === 'libro' ? 'Book' : progetto?.tipo === 'app' ? 'SoftwareApplication' : 'VideoGame'
+  const schemaProgetto = progetto?.stato === 'approvato' ? {
+    '@context': 'https://schema.org',
+    '@type': tipoSchema,
+    name: progetto.titolo,
+    description: descrizioneSeo || `Scopri ${progetto.titolo} su FreeHub.`,
+    url: `${window.location.origin}/p/${encodeURIComponent(progetto.slug)}`,
+    image: storage.urlPubblico(progetto.cover_path) || undefined,
+    creator: progetto.autore?.nome ? { '@type': 'Person', name: progetto.autore.nome } : undefined,
+    datePublished: progetto.creato_il ? new Date(progetto.creato_il).toISOString() : undefined,
+    ...(progetto.tipo === 'libro' && progetto.autore_libro ? { author: { '@type': 'Person', name: progetto.autore_libro } } : {}),
+    ...(progetto.tipo === 'app' ? { applicationCategory: 'Application', operatingSystem: (progetto.piattaforme ?? []).join(', ') || 'Web' } : {}),
+    ...(progetto.tipo !== 'libro' ? { offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' } } : {}),
+  } : undefined
+  usaTitoloPagina(progetto ? `${progetto.titolo} · FreeHub` : 'FreeHub', {
+    descrizione: progetto ? (descrizioneSeo || `Scopri ${progetto.titolo}, un progetto indipendente su FreeHub.`) : undefined,
+    immagine: progetto ? storage.urlPubblico(progetto.cover_path) : undefined,
+    tipoSocial: progetto ? 'article' : undefined,
+    schema: schemaProgetto,
+  })
 
   if (progetto === undefined) {
     // Stato di caricamento: stesse forme della pagina vera
@@ -257,6 +282,8 @@ function PaginaProgetto({ progetto }) {
   const [miPiaceDb, setMiPiaceDb] = useState(false) // il like vero, dal database
   const [miPiaceIniziale, setMiPiaceIniziale] = useState(false) // c'era già al caricamento?
   const [seguitoDb, setSeguitoDb] = useState(false) // seguo già l'autore?
+  const [statoLettura, setStatoLettura] = useState(null)
+  const [stoSalvandoLibreria, setStoSalvandoLibreria] = useState(false)
   const [commenti, setCommenti] = useState(progetto.commenti ?? []) // albero dei commenti
   const [ordineCommenti, setOrdineCommenti] = useState('utili')
   const [deltaCommenti, setDeltaCommenti] = useState(0) // scritti/eliminati in questa visita
@@ -287,7 +314,7 @@ function PaginaProgetto({ progetto }) {
   const valutazioni = commenti.filter((commento) => Number.isFinite(commento.voto))
   const mediaVoti = valutazioni.length
     ? valutazioni.reduce((somma, commento) => somma + commento.voto, 0) / valutazioni.length
-    : progetto.voto_medio ?? 4.6
+    : null
   const conteggiVoti = [5, 4, 3, 2, 1].map((stelle) => ({
     stelle,
     conteggio: valutazioni.filter((commento) => commento.voto === stelle).length,
@@ -326,10 +353,15 @@ function PaginaProgetto({ progetto }) {
         })
         .catch(() => {})
     }
+    if (progetto.tipo === 'libro') {
+      db.leggiLettura(progetto.id, utente.id)
+        .then((lettura) => { if (attivo) setStatoLettura(lettura?.stato ?? null) })
+        .catch(() => {})
+    }
     return () => {
       attivo = false
     }
-  }, [progetto.id, progetto.autore_id, èAutore, utente])
+  }, [progetto.id, progetto.autore_id, progetto.tipo, èAutore, utente])
 
   // (Fase 6) Registra la «vista» per il feed «Per te»: il feed impara da ciò
   // che apri. Il ref evita di contarla due volte col doppio montaggio in sviluppo.
@@ -396,6 +428,23 @@ function PaginaProgetto({ progetto }) {
       )
     } catch (e) {
       setAvviso(e.message)
+    }
+  }
+
+  async function salvaPerDopo() {
+    if (!utente) {
+      setAvviso('Accedi per salvare questo libro nella tua libreria.')
+      return
+    }
+    try {
+      setStoSalvandoLibreria(true)
+      await db.impostaStatoLettura(progetto.id, utente.id, 'da_leggere')
+      setStatoLettura('da_leggere')
+      setAvviso('Libro aggiunto alla tua libreria: lo trovi in «Da leggere».')
+    } catch (e) {
+      setAvviso(`Salvataggio non riuscito: ${e.message}`)
+    } finally {
+      setStoSalvandoLibreria(false)
     }
   }
 
@@ -673,10 +722,10 @@ function PaginaProgetto({ progetto }) {
 
           {/* Statistiche */}
           <div className="flex flex-wrap items-stretch divide-x divide-border border-y py-3 text-center">
-            <div className="min-w-[76px] px-3 first:pl-0">
+            {mediaVoti !== null && <div className="min-w-[76px] px-3 first:pl-0">
               <span className="flex items-center justify-center gap-1 text-sm font-semibold"><Star className="size-4 fill-amber-400 text-amber-400" />{mediaVoti.toFixed(1)}</span>
-              <span className="mt-1 block text-[11px] text-muted-foreground">{formattaNumero(progetto.recensioni_count ?? valutazioni.length)} recensioni</span>
-            </div>
+              <span className="mt-1 block text-[11px] text-muted-foreground">{formattaNumero(valutazioni.length)} recensioni</span>
+            </div>}
             <div className="min-w-[76px] px-3">
               <span className="block text-sm font-semibold">{formattaNumero(progetto.download_count)}</span>
               <span className="mt-1 block text-[11px] text-muted-foreground">download</span>
@@ -693,6 +742,9 @@ function PaginaProgetto({ progetto }) {
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <PulsantiPrincipali />
+            {èLibro && <Bottone variante="contorno" dimensione="lg" aria-pressed={Boolean(statoLettura)} disabled={stoSalvandoLibreria} onClick={salvaPerDopo} className="rounded-full" aria-label={statoLettura ? `Nel tuo elenco: ${statoLettura.replace('_', ' ')}` : 'Salva il libro per dopo'}>
+              <BookmarkPlus /> {stoSalvandoLibreria ? 'Salvo…' : statoLettura ? `In libreria · ${{ da_leggere: 'Da leggere', in_corso: 'In lettura', terminato: 'Completato' }[statoLettura] ?? ''}` : 'Salva per dopo'}
+            </Bottone>}
             <Bottone variante="contorno" dimensione="lg" aria-pressed={miPiaceDb} onClick={togglLike} className="rounded-full" aria-label={miPiaceDb ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}>
               <Heart className={cn(miPiaceDb && 'fill-rose-500 text-rose-500')} /> Preferiti
             </Bottone>
@@ -706,8 +758,7 @@ function PaginaProgetto({ progetto }) {
       {/* ── Corpo: galleria, descrizione, commenti + colonna dettagli ── */}
       <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_260px]">
         <div className="min-w-0 space-y-8">
-          {/* Galleria: se i percorsi sono file caricati li mostra, altrimenti
-              disegna i segnaposto a gradiente (modalità demo) */}
+          {/* Galleria: mostra solo immagini caricate dall'autore. */}
           {(progetto.immagini ?? []).length > 0 && (
             <section>
               <h2 className="mb-3 text-lg font-semibold">Immagini</h2>
@@ -717,10 +768,7 @@ function PaginaProgetto({ progetto }) {
                   return (
                     <figure
                       key={`${percorso}-${indice}`}
-                      className={cn(
-                        'flex aspect-video w-[78%] shrink-0 snap-start items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br text-white sm:w-[48%] lg:w-[32%]',
-                        gradientePerSlug(progetto.slug + indice),
-                      )}
+                      className="flex aspect-video w-[78%] shrink-0 snap-start items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground sm:w-[48%] lg:w-[32%]"
                     >
                       {url ? (
                         <img src={url} alt="" className="size-full object-cover" />
@@ -770,10 +818,10 @@ function PaginaProgetto({ progetto }) {
                 <button type="button" onClick={() => setOrdineCommenti('recenti')} className={cn('rounded-full px-3 py-1.5 text-xs font-semibold', ordineCommenti === 'recenti' && 'bg-background shadow')}>Recenti</button>
               </div>
             </div>
-            <div className="mb-6 flex items-center gap-5 rounded-2xl bg-muted/60 p-4 sm:p-5">
-              <div className="text-center"><div className="text-4xl font-bold">{mediaVoti.toFixed(1)}</div><div className="mt-1 flex justify-center"><Stelle voto={Math.round(mediaVoti)} /></div><p className="mt-1 text-[11px] text-muted-foreground">{formattaNumero(progetto.recensioni_count ?? valutazioni.length)} valutazioni</p></div>
-              <div className="flex-1 space-y-1.5">{conteggiVoti.map(({ stelle, conteggio }) => { const totale = valutazioni.length || 1; const valore = valutazioni.length ? conteggio / totale * 100 : stelle === 5 ? 76 : stelle === 4 ? 18 : 6; return <div key={stelle} className="flex items-center gap-2 text-xs text-muted-foreground"><span className="w-3 text-right">{stelle}</span><Star className="size-3 fill-amber-400 text-amber-400" /><div className="h-2 flex-1 overflow-hidden rounded-full bg-background"><div className="h-full rounded-full bg-[#01875F]" style={{ width: `${valore}%` }} /></div></div> })}</div>
-            </div>
+            {valutazioni.length > 0 && <div className="mb-6 flex items-center gap-5 rounded-2xl bg-muted/60 p-4 sm:p-5">
+              <div className="text-center"><div className="text-4xl font-bold">{mediaVoti.toFixed(1)}</div><div className="mt-1 flex justify-center"><Stelle voto={Math.round(mediaVoti)} /></div><p className="mt-1 text-[11px] text-muted-foreground">{formattaNumero(valutazioni.length)} valutazioni</p></div>
+              <div className="flex-1 space-y-1.5">{conteggiVoti.map(({ stelle, conteggio }) => { const valore = conteggio / valutazioni.length * 100; return <div key={stelle} className="flex items-center gap-2 text-xs text-muted-foreground"><span className="w-3 text-right">{stelle}</span><Star className="size-3 fill-amber-400 text-amber-400" /><div className="h-2 flex-1 overflow-hidden rounded-full bg-background"><div className="h-full rounded-full bg-[#01875F]" style={{ width: `${valore}%` }} /></div></div> })}</div>
+            </div>}
 
             {utente ? (
               <form

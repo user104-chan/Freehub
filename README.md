@@ -8,7 +8,7 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 
 | Fase | Cosa contiene | Stato |
 | --- | --- | --- |
-| 1 | Catalogo: Home, Esplora, Giochi/App/Libri, pagina progetto (dati di esempio) | ✅ |
+| 1 | Catalogo: Home, Esplora, Giochi/App/Libri, pagina progetto (solo progetti pubblicati dagli utenti) | ✅ |
 | 2 | Account e pubblicazione: registrazione/login, profili, caricamento file, approvazione da `/admin` | ✅ |
 | 3 | Community e feed: like, commenti, recensioni, Segui, preferiti | ✅ |
 | 4 | Lettore EPUB/PDF, giochi web in iframe sandbox, PWA | ✅ |
@@ -17,20 +17,11 @@ Condividi **giochi**, **app** e **libri digitali**: gli altri li trovano, li ins
 
 ## Requisiti
 
-- **Node.js 20.19 o successivo** (consigliata la versione LTS)
-
-### Popolare il catalogo di esempio (database reale)
-
-Il catalogo parte vuoto. Per riempirlo con i 16 progetti, i commenti e le recensioni di esempio:
-
-```bash
-node server/seed.mjs
-```
-
-Lo script è idempotente e "collega" anche i creatori: i contenuti portano un marcatore `autore_demo`; quando un creatore di esempio esiste su Supabase (stesso username: `nova-dev`, `pixelmara`, `codicelibero`, `storie-perdute`, `audio-lab`, `marta-disegna`), un nuovo lancio collega i suoi progetti e commenti al profilo vero. Per crearli direttamente dallo script: `node server/seed.mjs --crea-autori` (richiede «Confirm email» disattivato in Authentication → Sign In / Providers → Email, altrimenti il piano gratuito blocca le email di conferma). Password comune degli account demo: `FreeHubDemo-2025`; email segnaposto `@freehub.test`. Per rimuovere dal catalogo i soli progetti di esempio (i tuoi restano): `node server/seed.mjs --svuota`. e **npm**
+- **Node.js 20.19 o successivo** (consigliata la versione LTS, include `npm`)
 - Un cluster su [MongoDB Atlas](https://cloud.mongodb.com/) per progetti, commenti e segnalazioni
 - Un progetto su [Supabase](https://supabase.com) per accesso, profili/ruoli e archivio file
 
+Il catalogo parte vuoto: non sono inclusi progetti, profili, commenti o recensioni fittizi. Solo i contenuti pubblicati dagli utenti compaiono nel sito.
 ## Avvio rapido
 
 ```bash
@@ -39,7 +30,7 @@ npm install
 npm run dev
 ```
 
-Apri **http://localhost:5173** nel browser. Senza configurazione il sito gira in **modalità demo** con i 16 progetti di esempio.
+Apri **http://localhost:5173** nel browser. Senza configurazione il catalogo resta vuoto: nessun contenuto dimostrativo viene mostrato.
 
 Altri comandi:
 
@@ -88,9 +79,21 @@ La stringa Atlas resta solo nel processo Node: non usare `VITE_MONGODB_URI` e no
 
 - **`/leggi/:slug`** (pulsante «Leggi online»): lettore a schermo (quasi) intero con EPUB (epub.js), PDF (PDF.js) e TXT. Grandezza del testo regolabile, tema chiaro/scuro, **segnalibri** (🔖 nella barra), **evidenziazioni** selezionando del testo negli EPUB e **ripresa automatica** dall'ultima posizione, tutto salvato nell'account (tabella `reading` su Supabase, collezione `reading` su MongoDB).
 - **`/gioca/:slug`** (pulsante «Gioca nel browser»): il file HTML autonomo del progetto gira in un `iframe` con `sandbox="allow-scripts allow-pointer-lock allow-fullscreen"` — senza `allow-same-origin`, quindi il gioco non può leggere i dati del sito. Ricarica e schermo intero nella barra.
-- **Demo senza setup**: senza chiavi configurate, «Leggi online» apre `public/esempi/libro-demo.pdf` e «Gioca» apre `public/esempi/gioco-demo.html` (un mini-gioco di reazione), così si provano lettore e sandbox anche in modalità demo.
+- Il lettore e il player usano esclusivamente i file caricati dagli autori; senza backend o file pubblicati non vengono mostrati contenuti di esempio.
 - **PWA**: il sito si installa come app (manifest + service worker in `public/`). Le pagine visitate restano apribili offline; l'API e i dati non vengono mai messi in cache. Il service worker si registra solo nella build di produzione (`npm run build && npm run preview`).
 - I font standard di PDF.js (Helvetica e soci) sono copiati in `public/pdfjs/standard_fonts/`: anche i libri girano senza collegamenti esterni.
+
+### Libreria personale
+
+- `/libreria` raccoglie i libri salvati, con sezioni **Da leggere**, **In lettura**, **Completati** e **Preferiti**. Il pulsante «Salva per dopo» nella pagina di un libro lo aggiunge alla lista; aprendo il lettore passa a «In lettura» e la posizione continua a essere salvata.
+- I progressi e gli stati sono per-account. Per Supabase, riesegui `schema.sql` per aggiungere la colonna `reading.stato`; MongoDB salva il campo direttamente nei documenti di lettura.
+
+### SEO, tag e feed
+
+- `/tag` mostra gli argomenti più usati; `/tag/:slug` mostra conteggio, tag correlati e progetti più popolari.
+- Le pagine aggiornano titolo, descrizione, canonical, Open Graph/Twitter e JSON-LD. Poiché il frontend è una SPA, i crawler social che non eseguono JavaScript vedono solo i metadati generici di `index.html`: per anteprime social specifiche per progetto serve ancora SSR o una regola edge che generi HTML per i crawler.
+- Il server Node espone `/sitemap.xml`, `/feed.xml`, `/feed/gioco.xml`, `/feed/app.xml`, `/feed/libro.xml` e `/u/:username/feed.xml`. Per Atom aggiungi `?format=atom` a uno di questi feed. Il sitemap e i feed includono solo progetti approvati.
+- Imposta `PUBLIC_SITE_URL` in `.env` con il dominio pubblico (senza slash finale), avvia anche `npm run dev:api` in sviluppo e pubblica le rotte del server Node insieme al frontend. Se frontend e API hanno domini diversi, configura il proxy/rewrite del deployment perché questi URL pubblici arrivino al server.
 
 ### Moderazione AI (Fase 5)
 
@@ -142,7 +145,6 @@ FreeHub/
 │   ├── context/
 │   │   └── AuthContext.jsx     Sessione, profilo e ruolo dell'utente corrente
 │   ├── data/
-│   │   └── progetti-esempio.js 16 progetti di esempio (modalità demo)
 │   ├── lib/                    ★ I livelli separati dal resto del sito
 │   │   ├── supabase.js         Client Supabase (null in modalità demo)
 │   │   ├── db.js               UNICO accesso ai dati, due modalità stessa API
@@ -164,7 +166,7 @@ FreeHub/
 
 ## Il livello dati (vincolo «un solo livello»)
 
-Tutte le pagine passano da `src/lib/db.js` e per i file da `src/lib/storage.js`. Il browser usa l'API Node per i dati MongoDB; le pagine non ricevono mai la URI Atlas. Le funzioni conservano la stessa firma per `demo` (dati di esempio) e `mongodb`. Supabase resta responsabile di account, profili/ruoli e archivio file.
+Tutte le pagine passano da `src/lib/db.js` e per i file da `src/lib/storage.js`. Il browser usa l'API Node per i dati MongoDB; le pagine non ricevono mai la URI Atlas. Senza backend configurato il catalogo è vuoto; Supabase resta responsabile di account, profili/ruoli e archivio file.
 
 Il punteggio «Di tendenza» esiste in due forme identiche: in JavaScript in `src/lib/trending.js` e in SQL in `schema.sql` (funzione `punteggio_tendenza`):
 
@@ -183,12 +185,11 @@ punteggio = (like*1 + commenti*2 + download*0.5) / (ore_dalla_pubblicazione + 2)
 
 - **Licenza MIT**: la più semplice tra le due proposte dalle specifiche.
 - **Database server-side**: MongoDB Atlas è raggiunto solo dall'API Node; auth e file restano in Supabase.
-- **Due modalità nel livello dati** (demo/MongoDB): provi il catalogo demo senza setup oppure abiliti Atlas con `.env`.
+- **Catalogo reale**: abilita il backend con `.env`; senza configurazione non vengono caricati dati fittizi.
 - **Supabase Storage come archivio predefinito**: la via più semplice e gratuita per provare subito; il passaggio a Cloudflare R2 con URL firmati è già pronto (`VITE_ARCHIVIO=r2`).
-- **Copertine generate** con gradienti e icone quando l'utente non carica un'immagine: nessun file esterno, tutto resta sul sito.
+- **Copertine**: il sito mostra immagini caricate dagli autori; in loro assenza appare un segnaposto neutro, non un'immagine sintetica.
 - **Colonna «nome» in più** su profiles: serve per il nome visualizzato nel profilo.
 - **Componenti shadcn/ui scritti a mano** su Radix: stesso stile ufficiale, senza wizard interattivi.
-- **Piccolo ritardo simulato** nel livello dati demo: mostra gli stati di caricamento come con il database vero.
 
 ## Licenza
 
