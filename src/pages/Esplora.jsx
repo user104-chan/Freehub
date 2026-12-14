@@ -6,6 +6,7 @@ import { TAG_SITO } from '@/data/tagSito'
 import { Input } from '@/components/ui/input'
 import Chip from '@/components/Chip'
 import CardProgetto from '@/components/CardProgetto'
+import { Bottone } from '@/components/ui/bottone'
 import { GrigliaCaricamento } from '@/components/Caricamento'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { usaTitoloPagina } from '@/lib/hooks'
@@ -65,6 +66,12 @@ export default function Esplora() {
   const [caricamento, setCaricamento] = useState(true)
   const [errore, setErrore] = useState(false)
   const [tentativo, setTentativo] = useState(0)
+  // Paginazione reale (C5): pagina corrente e totale dal database, con
+  // il pulsante «Carica altri» sotto la griglia.
+  const PER_PAGINA = 60
+  const [pagina, setPagina] = useState(1)
+  const [totale, setTotale] = useState(0)
+  const [caricoAltri, setCaricoAltri] = useState(false)
 
   // Se la ricerca arriva dall'header (?q=…), sincronizza il campo
   useEffect(() => {
@@ -81,16 +88,19 @@ export default function Esplora() {
       .catch(() => {})
   }, [])
 
-  // Ricerca con piccola attesa, per non rifiltrare a ogni tasto premuto
+  // Ricerca con piccola attesa, per non rifiltrare a ogni tasto premuto.
+  // Ogni cambio di filtro ricarica la prima pagina (paginazione lato dati).
   useEffect(() => {
     let attivo = true
     setCaricamento(true)
     setErrore(false)
     const ritardo = setTimeout(() => {
-      db.elencoProgetti({ tipo, piattaforma, tag, ricerca, ordine })
-        .then((lista) => {
+      db.elencoProgettiPagine({ pagina: 1, perPagina: PER_PAGINA, tipo: tipo === 'tutti' ? undefined : tipo, piattaforma: piattaforma === 'tutte' ? undefined : piattaforma, tag, ricerca, ordine })
+        .then((risposta) => {
           if (attivo) {
-            setRisultati(lista)
+            setRisultati(risposta.progetti)
+            setTotale(risposta.totale)
+            setPagina(1)
             setCaricamento(false)
           }
         })
@@ -106,6 +116,20 @@ export default function Esplora() {
       clearTimeout(ritardo)
     }
   }, [tipo, piattaforma, tag, ricerca, ordine, tentativo])
+
+  // «Carica altri»: aggiunge la pagina successiva alla griglia
+  function caricaAltri() {
+    if (caricoAltri) return
+    setCaricoAltri(true)
+    db.elencoProgettiPagine({ pagina: pagina + 1, perPagina: PER_PAGINA, tipo: tipo === 'tutti' ? undefined : tipo, piattaforma: piattaforma === 'tutte' ? undefined : piattaforma, tag, ricerca, ordine })
+      .then((risposta) => {
+        setRisultati((vecchi) => [...(vecchi ?? []), ...risposta.progetti])
+        setTotale(risposta.totale)
+        setPagina((p) => p + 1)
+      })
+      .catch(() => setErrore(true))
+      .finally(() => setCaricoAltri(false))
+  }
 
   // Attiva/disattiva un tag tra i filtri
   function alternaTag(t) {
@@ -159,7 +183,7 @@ export default function Esplora() {
       <p className="text-sm text-muted-foreground" role="status">
         {caricamento
           ? 'Ricerca in corso…'
-          : `${risultati.length} ${risultati.length === 1 ? 'progetto' : 'progetti'}`}
+          : `${totale || risultati.length} ${totale === 1 && risultati.length === 1 ? 'progetto' : 'progetti'}`}
       </p>
 
       {/* Risultati */}
@@ -175,11 +199,20 @@ export default function Esplora() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {risultati.map((p) => (
-            <CardProgetto key={p.id} progetto={p} />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {risultati.map((p) => (
+              <CardProgetto key={p.id} progetto={p} />
+            ))}
+          </div>
+          {risultati.length < totale && (
+            <div className="text-center">
+              <Bottone variante="contorno" onClick={caricaAltri} disabled={caricoAltri}>
+                {caricoAltri ? 'Carico…' : `Carica altri (${totale - risultati.length} rimanenti)`}
+              </Bottone>
+            </div>
+          )}
+        </>
       )}
     </div>
   )

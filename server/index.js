@@ -7,6 +7,7 @@ import { rateLimit } from 'express-rate-limit'
 import { apriPocketBase } from './pb-mongo.mjs'
 import { createClient } from '@supabase/supabase-js'
 import { valutaContenuto } from '../src/lib/moderazione.js'
+import { punteggioTendenza } from '../src/lib/trending.js'
 import { EMAIL_CONTATTO } from '../src/lib/contatto.js'
 import { LIMITI, ESTENSIONI_PIATTAFORMA, ESTENSIONI_IMMAGINI, estensioneDi } from '../src/lib/limiti.js'
 import { scansionaBuffer } from './clamav.js'
@@ -343,13 +344,72 @@ app.get('/api/health', endpoint(async (_req, res) => {
   res.json({ status: 'ok', database: 'PocketBase (SQLite)' })
 }))
 
-app.get('/api/projects', endpoint(async (_req, res) => {
-  const righe = await database().collection('projects')
-    .find({ stato: 'approvato' })
-    .sort({ creato_il: -1 })
-    .limit(500)
-    .toArray()
-  res.json(await conAutori(righe.map(proiezione)))
+app.get('/api/projects', endpoint(async (req, res) => {
+  const { page, limit, tipo, piattaforma, tag, ricerca, ordine } = req.query ?? {}
+
+  // Senza parametri di paginazione: elenco completo (come prima), usato dal
+  // client con la sua cache e i suoi filtri combinati.
+  if (!page && !limit) {
+    const righe = await database().collection('projects')
+      .find({ stato: 'approvato' })
+      .sort({ creato_il: -1 })
+      .limit(500)
+      .toArray()
+    return res.json(await conAutori(righe.map(proiezione)))
+  }
+
+  // Con page/limit: paginazione vera. Il tipo si filtra direttamente sul
+  // database (uguaglianza); piattaforme, tag e ricerca testuale sono campi
+  // array/JSON o testo libero: il traduttore PocketBase non supporta
+  // «contiene» né le espressioni regolari, quindi si filtrano in memoria qui.
+  // Per catalogoni la prossima tappa è una vista SQL con punteggio precalcolato.
+  const perPagina = Math.min(Math.max(Number.parseInt(limit, 10) || 60, 1), 100)
+  const numeroPagina = Math.max(Number.parseInt(page, 10) || 1, 1)
+
+  const query = { stato: 'approvato' }
+  if (tipo && ['gioco', 'app', 'libro'].includes(tipo)) query.tipo = tipo
+
+  let righe = await database().collection('projects').find(query).toArray()
+
+  // Filtro piattaforma: il progetto dichiara l'array «piattaforme»
+  if (piattaforma && ['mac', 'windows', 'linux', 'android', 'ios', 'web'].includes(piattaforma)) {
+    righe = righe.filter((p) => (p.piattaforme ?? []).includes(piattaforma))
+  }
+
+  // Filtro tag: TUTTI i tag scelti devono essere presenti
+  const listaTag = tag ? String(tag).split(',').map((t) => t.trim()).filter(Boolean) : []
+  if (listaTag.length > 0) {
+    righe = righe.filter((p) => listaTag.every((t) => (p.tag ?? []).includes(t)))
+  }
+
+  // Ricerca testuale: titolo o descrizione, senza distinzione maiuscole/minuscole
+  const testo = ricerca ? String(ricerca).trim().toLowerCase() : ''
+  if (testo) {
+    righe = righe.filter(
+      (p) =>
+        String(p.titolo ?? '').toLowerCase().includes(testo) ||
+        String(p.descrizione ?? '').toLowerCase().includes(testo),
+    )
+  }
+
+  if (ordine === 'tendenza') {
+    righe.sort((a, b) => punteggioTendenza(proiezione(b)) - punteggioTendenza(proiezione(a)))
+  } else if (ordine === 'like') {
+    righe.sort((a, b) => (b.like_count ?? 0) - (a.like_count ?? 0))
+  } else if (ordine === 'download') {
+    righe.sort((a, b) => (b.download_count ?? 0) - (a.download_count ?? 0))
+  } else {
+    righe.sort((a, b) => new Date(b.creato_il) - new Date(a.creato_il))
+  }
+
+  const totale = righe.length
+  const pagine = righe.slice((numeroPagina - 1) * perPagina, numeroPagina * perPagina)
+  res.json({
+    progetti: await conAutori(pagine.map(proiezione)),
+    totale,
+    page: numeroPagina,
+    limit: perPagina,
+  })
 }))
 
 app.get('/api/projects/slug/:slug', endpoint(async (req, res) => {
@@ -1126,8 +1186,8 @@ app.post('/api/projects/:id/download', limiteDownload, endpoint(async (req, res)
 }))
 
 /* ── Notifiche (Fase 6): un like, un commento o un follow generano un avviso
-   per l'autore. Su Supabase lo fanno i trigger dello schema.sql; qui (MongoDB)
-   lo facciamo a mano. L'AI non c'entra: si notifica solo un'azione reale. ── */
+   per l'autore. Su Supabase lo fanno i trigger dello schema.sql; qui (PocketBase
+   via API) lo facciamo a mano. L'AI non c'entra: si notifica solo un'azione reale. ── */
 
 // Nome leggibile dell'utente che ha causato la notifica (dal profilo Supabase)
 async function nomeDi(id) {
@@ -1198,7 +1258,7 @@ function testoModerazione(azione, cosa, titoloProgetto, motivo) {
 
 /* ── Community (Fase 3): like, commenti/recensioni, follow, preferiti ──
    I contatori like_count e commenti_count vengono aggiornati qui a mano:
-   MongoDB non ha i trigger che in Supabase fanno il lavoro da soli. */
+   PocketBase non ha i trigger che in Supabase fanno il lavoro da soli. */
 
 // Limite anti-spam semplice: un commento al minuto per utente (in memoria,
 // vale per questo processo: sufficiente per un'istanza singola dell'API).

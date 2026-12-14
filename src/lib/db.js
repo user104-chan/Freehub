@@ -4,7 +4,7 @@
  *
  * Due modalità, UNA STESSA API per le pagine:
  *  - 'demo'     : nessun backend configurato → catalogo vuoto, senza dati fittizi;
- *  - 'mongodb'  : API Node server-side → dati applicativi in MongoDB Atlas.
+ *  - 'mongodb'  : API Node server-side → dati applicativi in PocketBase (SQLite).
  *  - 'supabase' : modalità precedente con dati applicativi in Postgres.
  *
  * Tutte le funzioni sono asincrone e restituiscono la stessa forma di dati
@@ -230,6 +230,57 @@ export async function elencoProgetti(filtri = {}) {
   cacheProgetti.dati = elaborati
   cacheProgetti.timestamp = Date.now()
   return filtraEOrdina([...elaborati], filtri)
+}
+
+/**
+ * Elenco paginato con filtri applicati LATO DATI (C5): restituisce
+ * { progetti, totale } e una pagina di progetti. Serve a «Esplora» e al suo
+ * pulsante «Carica altri» quando il catalogo cresce oltre la prima pagina.
+ */
+export async function elencoProgettiPagine({ pagina = 1, perPagina = 60, tipo, piattaforma, tag, ricerca, ordine } = {}) {
+  if (DEMO) return { progetti: [], totale: 0 }
+
+  if (MONGODB) {
+    const parametri = new URLSearchParams({ page: String(pagina), limit: String(perPagina) })
+    if (tipo) parametri.set('tipo', tipo)
+    if (piattaforma) parametri.set('piattaforma', piattaforma)
+    if (tag?.length) parametri.set('tag', tag.join(','))
+    if (ricerca) parametri.set('ricerca', ricerca)
+    if (ordine) parametri.set('ordine', ordine)
+    const risposta = await richiestaMongo(`/projects?${parametri}`)
+    return { ...risposta, progetti: (risposta.progetti ?? []).map(elaboraProgetto) }
+  }
+
+  // Supabase diretto: gli stessi filtri, tradotti in query PostgREST
+  let richiesta = supabase
+    .from('projects')
+    .select('*, autore:profiles(*), files:project_files(*)', { count: 'exact' })
+    .eq('stato', 'approvato')
+  if (tipo) richiesta = richiesta.eq('tipo', tipo)
+  if (piattaforma) richiesta = richiesta.contains('piattaforme', [piattaforma])
+  if (tag?.length) richiesta = richiesta.contains('tag', tag)
+  if (ricerca) {
+    const sicura = String(ricerca).replace(/[%_,()]/g, ' ').trim()
+    if (sicura) richiesta = richiesta.or(`titolo.ilike.%${sicura}%,descrizione.ilike.%${sicura}%`)
+  }
+  if (ordine === 'like') richiesta = richiesta.order('like_count', { ascending: false })
+  else if (ordine === 'download') richiesta = richiesta.order('download_count', { ascending: false })
+  else if (ordine !== 'tendenza') richiesta = richiesta.order('creato_il', { ascending: false })
+
+  // Nell'ordine «tendenza» il punteggio si calcola a parte (formula in
+  // src/lib/trending.js): si portano a casa al massimo 500 righe filtrate e
+  // si taglia la pagina qui. Per cataloghi oltre il migliaio serve una vista
+  // SQL con il punteggio precalcolato (vedi DEPLOY_CHECKLIST.md).
+  const capienza = ordine === 'tendenza' ? 500 : perPagina
+  const da = ordine === 'tendenza' ? 0 : (pagina - 1) * perPagina
+  const { data, error, count } = await richiesta.range(da, da + capienza - 1)
+  if (error) throw new Error(messaggioErrore(error))
+  let righe = (data ?? []).map(elaboraProgetto)
+  if (ordine === 'tendenza') {
+    righe.sort((a, b) => punteggioTendenza(b) - punteggioTendenza(a))
+    righe = righe.slice((pagina - 1) * perPagina, pagina * perPagina)
+  }
+  return { progetti: righe, totale: count ?? righe.length }
 }
 
 /** Progetti «In evidenza» per il banner della home. */
@@ -701,8 +752,9 @@ export async function likeMioCommento(idCommento, idUtente) {
 export async function contaLikeCommento(idCommento) {
   if (DEMO) return 0
   if (MONGODB) {
-    // Endpoint non esposto: conta via likes/miei filtrato (semplificato)
-    return 0
+    // Il server espone GET /api/comments/:id/like con { mi_piace, like_count }
+    const risposta = await richiestaMongo(`/comments/${encodeURIComponent(idCommento)}/like`)
+    return risposta?.like_count ?? 0
   }
   const { count } = await supabase
     .from('likes')

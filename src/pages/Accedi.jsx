@@ -147,6 +147,11 @@ export default function Accedi() {
                 <Bottone tipo="submit" className="w-full" disabled={attendo}>
                   {attendo ? 'Un attimo…' : 'Accedi'}
                 </Bottone>
+                <p className="text-center text-xs text-muted-foreground">
+                  <Link to="/recupera-password" className="hover:text-foreground hover:underline">
+                    Password dimenticata?
+                  </Link>
+                </p>
               </form>
             </CardContenuto>
           </Card>

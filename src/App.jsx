@@ -8,9 +8,11 @@ import Esplora from '@/pages/Esplora'
 import ListaTipo from '@/pages/ListaTipo'
 import Progetto from '@/pages/Progetto'
 import Accedi from '@/pages/Accedi'
+import RecuperaPassword from '@/pages/RecuperaPassword'
+import NuovaPassword from '@/pages/NuovaPassword'
 import Pubblica from '@/pages/Pubblica'
-import Admin from '@/pages/Admin'
 import StaffChat from '@/pages/StaffChat'
+import Admin from '@/pages/Admin'
 import Profilo from '@/pages/Profilo'
 import Impostazioni from '@/pages/Impostazioni'
 import Preferiti from '@/pages/Preferiti'
@@ -93,8 +95,9 @@ function GuscioPubblico() {
 
         {/* Fase 2 — Account e pubblicazione */}
         <Route path="/accedi" element={<Accedi />} />
+        <Route path="/recupera-password" element={<RecuperaPassword />} />
+        <Route path="/nuova-password" element={<NuovaPassword />} />
         <Route path="/pubblica" element={<Pubblica />} />
-        <Route path="/admin" element={<Admin />} />
         <Route path="/u/:username" element={<Profilo />} />
         <Route path="/impostazioni" element={<Impostazioni />} />
 

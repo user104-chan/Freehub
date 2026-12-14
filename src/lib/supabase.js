@@ -14,7 +14,7 @@ export const supabase = BACKEND_ABILITATO && URL_SUPABASE && CHIAVE_ANON
 export const modalitaDati = !BACKEND_ABILITATO
   ? 'demo'
   : ambiente.VITE_DATA_BACKEND === 'mongodb'
-    ? 'mongodb'
+    ? 'mongodb' // API del sito, con PocketBase (SQLite) dietro
     : supabase
       ? 'supabase'
       : 'demo'
