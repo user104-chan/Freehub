@@ -39,6 +39,8 @@ npm run build     # crea la versione di produzione nella cartella dist/
 npm run preview   # prova la build di produzione in locale
 npm run pb        # avvia PocketBase (il database SQLite) su http://127.0.0.1:8090
 npm run pb:setup  # crea/aggiorna le collezioni del sito in PocketBase
+npm run lint      # controlla la qualità del codice (ESLint)
+npm run test      # lancia i test automatici (Vitest)
 ```
 
 ## Configurare PocketBase e Supabase
@@ -216,6 +218,11 @@ punteggio = (like*1 + commenti*2 + download*0.5) / (ore_dalla_pubblicazione + 2)
 2. Su Pages collega il repository: comando di build `npm run build`, cartella `dist`.
 3. Cloudflare Pages statico serve solo il frontend: pubblica anche `server/index.js` e PocketBase su un host Node e inoltra `/api` a quel servizio; configura lì `PB_URL`, `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD`, `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`. Non mettere le credenziali PocketBase nelle variabili `VITE_*` (in produzione `pb_data/` va su disco persistente e va fatto un backup regolare).
 4. Il file `public/_redirects` è già pronto per le rotte frontend. Un dominio personale si collega dopo, senza cambiare il codice.
+
+**Prima di aprire al pubblico**, segui la [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md):
+variabili d'ambiente complete, backup di PocketBase, sicurezza (CORS, HTTPS,
+PocketBase non esposto), verifiche su dispositivi reali e revisione legale di
+Termini e Privacy.
 
 ## Scelte fatte (e perché, in una riga)
 
