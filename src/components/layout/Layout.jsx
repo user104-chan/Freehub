@@ -4,7 +4,6 @@ import {
   Bell, BookOpen, Compass, Flame, Gamepad2, Heart, Home,
   Hash, Menu, Moon, Plus, Search, Settings, ShieldCheck, Sun, UserRound, X,
 } from 'lucide-react'
-import { Bottone } from '@/components/ui/bottone'
 import Avatar from '@/components/Avatar'
 import { useAuth } from '@/context/AuthContext'
 import * as db from '@/lib/db'

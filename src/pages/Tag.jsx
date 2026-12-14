@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Hash } from 'lucide-react'
 import * as db from '@/lib/db'
@@ -6,14 +6,15 @@ import { TAG_SITO } from '@/data/tagSito'
 import CardProgetto from '@/components/CardProgetto'
 import { GrigliaCaricamento } from '@/components/Caricamento'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 export default function Tag() {
-  usaTitoloPagina('Tag · FreeHub')
+  useTitoloPagina('Tag · FreeHub')
   const [parametri] = useSearchParams()
   const tagDaUrl = parametri.get('tag') ?? ''
 
-  const [tag, setTag] = useState(tagDaUrl)
+  // Il tag scelto arriva dall'URL (?tag=...): niente stato separato da tenere sincronizzato
+  const tag = tagDaUrl
   // Partiamo dai 100 generi del sito; quelli usati nei progetti si aggiungono dopo.
   const [tagDisponibili, setTagDisponibili] = useState(TAG_SITO)
 

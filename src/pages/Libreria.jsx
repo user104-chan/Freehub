@@ -7,7 +7,7 @@ import { GrigliaCaricamento } from '@/components/Caricamento'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { Bottone } from '@/components/ui/bottone'
 import { useAuth } from '@/context/AuthContext'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 
 const TABS = [
@@ -24,7 +24,7 @@ const ETICHETTE_STATO = {
 }
 
 export default function Libreria() {
-  usaTitoloPagina('La tua libreria · FreeHub', {
+  useTitoloPagina('La tua libreria · FreeHub', {
     descrizione: 'Riprendi la lettura, organizza i libri da leggere e ritrova i tuoi preferiti su FreeHub.',
   })
   const { utente, modalitaDati } = useAuth()

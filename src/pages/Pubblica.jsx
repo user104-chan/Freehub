@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { FileUp, ImagePlus, Send, Upload, X } from 'lucide-react'
+import { FileUp, ImagePlus, Send, X } from 'lucide-react'
 import * as db from '@/lib/db'
 import * as storage from '@/lib/storage'
 import { slugDaTitolo } from '@/lib/db'
@@ -12,7 +12,7 @@ import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/
 import { Input } from '@/components/ui/input'
 import { BadgeTipo } from '@/components/ui/badge'
 import Copertina from '@/components/Copertina'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { cn, formattaDimensione, ETICHETTA_PIATTAFORMA, PIATTAFORME } from '@/lib/utils'
 
 // Riduce un'immagine a massimo 1600 px e la converte in WebP (≤ 2 MB, da limiti.js)
@@ -130,7 +130,7 @@ function SlotFile({ piattaforma, file, nota, onScegli, onTogli }) {
 }
 
 export default function Pubblica() {
-  usaTitoloPagina('Pubblica · FreeHub')
+  useTitoloPagina('Pubblica · FreeHub')
   const naviga = useNavigate()
   const { utente, profilo, pronto, modalitaDati } = useAuth()
 

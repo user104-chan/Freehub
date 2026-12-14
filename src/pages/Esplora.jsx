@@ -9,7 +9,7 @@ import CardProgetto from '@/components/CardProgetto'
 import { Bottone } from '@/components/ui/bottone'
 import { GrigliaCaricamento } from '@/components/Caricamento'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 // Opzioni dei filtri: [valore, etichetta]
 const TIPI = [
@@ -50,7 +50,7 @@ function Filtro({ label, opzioni, valore, onChange }) {
 
 // ESPLORA: ricerca libera + filtri combinati (tipo, piattaforma, tag, ordine)
 export default function Esplora() {
-  usaTitoloPagina('Esplora · FreeHub')
+  useTitoloPagina('Esplora · FreeHub')
   const [parametri] = useSearchParams()
   const ricercaDaUrl = parametri.get('q') ?? ''
 

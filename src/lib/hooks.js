@@ -80,7 +80,7 @@ export function useTema() {
 }
 
 // Aggiorna titolo, anteprima social e dati strutturati per la pagina corrente.
-export function usaTitoloPagina(titolo, metadati = {}) {
+export function useTitoloPagina(titolo, metadati = {}) {
   const metadatiSerializzati = JSON.stringify(metadati)
 
   useEffect(() => {

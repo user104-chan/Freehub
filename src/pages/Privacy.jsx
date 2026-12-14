@@ -1,4 +1,4 @@
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { EMAIL_CONTATTO } from '@/lib/contatto'
 
 /*
@@ -16,7 +16,7 @@ function Sezione({ titolo, children }) {
 }
 
 export default function Privacy() {
-  usaTitoloPagina('Privacy · FreeHub')
+  useTitoloPagina('Privacy · FreeHub')
   return (
     <article className="mx-auto max-w-2xl space-y-8 text-sm leading-6 text-muted-foreground">
       <header className="space-y-1">

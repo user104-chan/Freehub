@@ -1,31 +1,51 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { FornitoreAuth } from '@/context/AuthContext'
 import Layout from '@/components/layout/Layout'
 import StaffLayout from '@/components/layout/StaffLayout'
 import Home from '@/pages/Home'
-import Esplora from '@/pages/Esplora'
-import ListaTipo from '@/pages/ListaTipo'
-import Progetto from '@/pages/Progetto'
-import Accedi from '@/pages/Accedi'
-import RecuperaPassword from '@/pages/RecuperaPassword'
-import NuovaPassword from '@/pages/NuovaPassword'
-import Pubblica from '@/pages/Pubblica'
-import StaffChat from '@/pages/StaffChat'
-import Admin from '@/pages/Admin'
-import Profilo from '@/pages/Profilo'
-import Impostazioni from '@/pages/Impostazioni'
-import Preferiti from '@/pages/Preferiti'
-import Notifiche from '@/pages/Notifiche'
-import Leggi from '@/pages/Leggi'
-import Gioca from '@/pages/Gioca'
-import Libreria from '@/pages/Libreria'
-import NonTrovata from '@/pages/NonTrovata'
-import Tag from '@/pages/Tag'
-import Collezioni from '@/pages/Collezioni'
-import Privacy from '@/pages/Privacy'
-import Termini from '@/pages/Termini'
-import Contatti from '@/pages/Contatti'
+import { Skeleton } from '@/components/ui/skeleton'
+
+// Le pagine «pesanti» (lettore EPUB/PDF, giochi web, pubblicazione, pannello
+// staff) partono solo quando serve: la prima visita scarica molto meno codice
+// (F1). Home resta immediata: è la pagina che si vede sempre per prima.
+const Esplora = lazy(() => import('@/pages/Esplora'))
+const ListaTipo = lazy(() => import('@/pages/ListaTipo'))
+const Progetto = lazy(() => import('@/pages/Progetto'))
+const Accedi = lazy(() => import('@/pages/Accedi'))
+const RecuperaPassword = lazy(() => import('@/pages/RecuperaPassword'))
+const NuovaPassword = lazy(() => import('@/pages/NuovaPassword'))
+const Pubblica = lazy(() => import('@/pages/Pubblica'))
+const StaffChat = lazy(() => import('@/pages/StaffChat'))
+const Admin = lazy(() => import('@/pages/Admin'))
+const Profilo = lazy(() => import('@/pages/Profilo'))
+const Impostazioni = lazy(() => import('@/pages/Impostazioni'))
+const Preferiti = lazy(() => import('@/pages/Preferiti'))
+const Notifiche = lazy(() => import('@/pages/Notifiche'))
+const Leggi = lazy(() => import('@/pages/Leggi'))
+const Gioca = lazy(() => import('@/pages/Gioca'))
+const Libreria = lazy(() => import('@/pages/Libreria'))
+const NonTrovata = lazy(() => import('@/pages/NonTrovata'))
+const Tag = lazy(() => import('@/pages/Tag'))
+const Collezioni = lazy(() => import('@/pages/Collezioni'))
+const Privacy = lazy(() => import('@/pages/Privacy'))
+const Termini = lazy(() => import('@/pages/Termini'))
+const Contatti = lazy(() => import('@/pages/Contatti'))
+
+// Sostituto di page durante il caricamento del blocco (leggero: solo forme)
+function Sospensione() {
+  return (
+    <div className="space-y-6 p-1">
+      <Skeleton className="h-8 w-2/3" />
+      <Skeleton className="h-40 w-full" />
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-48 w-full" />
+        ))}
+      </div>
+    </div>
+  )
+}
 
 // Riporta lo scroll in cima quando si cambia pagina
 function TornaInCima() {
@@ -42,11 +62,13 @@ function AreaStaff() {
   return (
     <StaffLayout>
       <TornaInCima />
+      <Suspense fallback={<Sospensione />}>
       <Routes>
         <Route index element={<Admin />} />
         <Route path="chat" element={<StaffChat />} />
         <Route path="*" element={<Navigate to="/staff" replace />} />
       </Routes>
+      </Suspense>
     </StaffLayout>
   )
 }
@@ -69,6 +91,7 @@ function GuscioPubblico() {
   return (
     <Layout>
       <TornaInCima />
+      <Suspense fallback={<Sospensione />}>
       <Routes>
         {/* Fase 1 — Catalogo */}
         <Route path="/" element={<Home />} />
@@ -117,6 +140,7 @@ function GuscioPubblico() {
         <Route path="/admin" element={<Navigate to="/staff" replace />} />
         <Route path="*" element={<NonTrovata />} />
       </Routes>
+      </Suspense>
     </Layout>
   )
 }

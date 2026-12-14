@@ -18,7 +18,6 @@
 
 // Peso di ogni problema trovato; le soglie decidono il rischio
 const PESO_INSULTO = 5 // un solo insulto basta per nascondere
-const PESO_MINACCIA = 5
 const PESO_PIRATERIA = 4 // crack, keygen, torrent…
 const PESO_ABBREVIATORE = 3 // bit.ly e soci
 const PESO_LINK_TITOLO = 3

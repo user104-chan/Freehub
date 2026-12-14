@@ -10,7 +10,6 @@ import {
   Flag,
   Heart,
   Image as IconaImmagine,
-  MessageCircle,
   Play,
   Reply,
   Share2,
@@ -39,7 +38,7 @@ import {
   tempoTrascorso,
   ETICHETTA_PIATTAFORMA,
 } from '@/lib/utils'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 // ── Pezzetti di interfaccia riutilizzati in questa pagina ───────────────
 
@@ -281,30 +280,8 @@ export default function Progetto() {
     }
   }, [slug, tentativo])
 
-  // Carica lo stato dei like sui commenti per l'utente corrente
-  useEffect(() => {
-    if (!utente || !commenti.length) return
-    let attivo = true
-    const commentIds = commenti.filter((c) => !c.parent_id).map((c) => c.id)
-    Promise.all(
-      commentIds.map((id) =>
-        db.likeMioCommento(id, utente.id).then((miPiace) => ({ id, miPiace })),
-      ),
-    )
-      .then((risultati) => {
-        if (!attivo) return
-        const map = {}
-        for (const r of risultati) map[r.id] = r.miPiace
-        setLikeCommenti(map)
-      })
-      .catch(() => {})
-    return () => {
-      attivo = false
-    }
-  }, [commenti, utente])
-
   const descrizioneSeo = progetto?.descrizione
-    ?.replace(/[#*_`>\[\]()]/g, ' ')
+    ?.replace(/[#*_`>[\]()]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 300)
@@ -322,7 +299,7 @@ export default function Progetto() {
     ...(progetto.tipo === 'app' ? { applicationCategory: 'Application', operatingSystem: (progetto.piattaforme ?? []).join(', ') || 'Web' } : {}),
     ...(progetto.tipo !== 'libro' ? { offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' } } : {}),
   } : undefined
-  usaTitoloPagina(progetto ? `${progetto.titolo} · FreeHub` : 'FreeHub', {
+  useTitoloPagina(progetto ? `${progetto.titolo} · FreeHub` : 'FreeHub', {
     descrizione: progetto ? (descrizioneSeo || `Scopri ${progetto.titolo}, un progetto indipendente su FreeHub.`) : undefined,
     immagine: progetto ? storage.urlPubblico(progetto.cover_path) : undefined,
     tipoSocial: progetto ? 'article' : undefined,
@@ -352,11 +329,16 @@ export default function Progetto() {
         <p className="mt-1 text-sm text-muted-foreground">
           Forse il link è sbagliato o il progetto è stato rimosso.
         </p>
-        <Bottone comeFiglio variante="contorno" className="mt-4">
-          <Link to="/esplora">
-            <ArrowLeft /> Torna a Esplora
-          </Link>
-        </Bottone>
+        <div className="mt-4 flex items-center justify-center gap-2">
+          <Bottone variante="contorno" onClick={() => setTentativo((t) => t + 1)}>
+            Riprova
+          </Bottone>
+          <Bottone comeFiglio variante="contorno">
+            <Link to="/esplora">
+              Torna a Esplora
+            </Link>
+          </Bottone>
+        </div>
       </div>
     )
   }
@@ -367,7 +349,6 @@ export default function Progetto() {
 // Parte interattiva: like e Segui veri, commenti con risposte e recensioni
 function PaginaProgetto({ progetto }) {
   const [miPiaceDb, setMiPiaceDb] = useState(false) // il like vero, dal database
-  const [miPiaceIniziale, setMiPiaceIniziale] = useState(false) // c'era già al caricamento?
   const [seguitoDb, setSeguitoDb] = useState(false) // seguo già l'autore?
   const [statoLettura, setStatoLettura] = useState(null)
   const [stoSalvandoLibreria, setStoSalvandoLibreria] = useState(false)
@@ -398,6 +379,28 @@ function PaginaProgetto({ progetto }) {
     const t = setTimeout(() => setAvviso(null), 4500)
     return () => clearTimeout(t)
   }, [avviso])
+
+  // Carica lo stato dei like sui commenti per l'utente corrente
+  useEffect(() => {
+    if (!utente || !commenti.length) return
+    let attivo = true
+    const commentIds = commenti.filter((c) => !c.parent_id).map((c) => c.id)
+    Promise.all(
+      commentIds.map((id) =>
+        db.likeMioCommento(id, utente.id).then((miPiace) => ({ id, miPiace })),
+      ),
+    )
+      .then((risultati) => {
+        if (!attivo) return
+        const map = {}
+        for (const r of risultati) map[r.id] = r.miPiace
+        setLikeCommenti(map)
+      })
+      .catch(() => {})
+    return () => {
+      attivo = false
+    }
+  }, [commenti, utente])
 
   const èAutore = utente?.id === progetto.autore_id
   const valutazioni = commenti.filter((commento) => Number.isFinite(commento.voto))
@@ -431,7 +434,6 @@ function PaginaProgetto({ progetto }) {
       .then((v) => {
         if (attivo) {
           setMiPiaceDb(v)
-          setMiPiaceIniziale(v)
         }
       })
       .catch(() => {})
@@ -473,9 +475,7 @@ function PaginaProgetto({ progetto }) {
     return () => clearInterval(t)
   }, [pausaCommenti])
 
-  // Contatori mostrati: quelli del database ± le azioni fatte in questa pagina
-  // (il like «iniziale» è già contato in like_count: non va contato due volte)
-  const likeMostrati = progetto.like_count - (miPiaceIniziale ? 1 : 0) + (miPiaceDb ? 1 : 0)
+  // Contatore commenti mostrato: quello del database ± i commenti scritti in questa pagina
   const conteggioCommenti = (progetto.commenti_count ?? 0) + deltaCommenti
 
   // Like vero: alterna e tiene aggiornato il cuore
@@ -1126,8 +1126,9 @@ function PaginaProgetto({ progetto }) {
                         </div>
                       </form>
                     }
-                  likeMio={commento.likeMio ?? false}
-                  contaLike={commento.like_count ?? 0}
+                  // Stato del cuore: dalla mappa likeCommenti (caricata all'avvio e aggiornata al click)
+                  likeMio={likeCommenti[commento.id]?.miPiace ?? false}
+                  contaLike={likeCommenti[commento.id]?.conteggio ?? commento.like_count ?? 0}
                   suToggleLike={() => togglLikeCommento(commento.id)}
                 />
               ))}

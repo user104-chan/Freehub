@@ -6,7 +6,7 @@ import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { Bottone } from '@/components/ui/bottone'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/context/AuthContext'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { tempoTrascorso } from '@/lib/utils'
 
 // Icona (e colore) per ogni tipo di notifica
@@ -21,7 +21,7 @@ const ICONE = {
 
 // Le tue notifiche: like, commenti, risposte e nuovi seguaci (/notifiche)
 export default function Notifiche() {
-  usaTitoloPagina('Notifiche · FreeHub')
+  useTitoloPagina('Notifiche · FreeHub')
   const { utente, modalitaDati } = useAuth()
   const [lista, setLista] = useState(undefined) // undefined = carica, null = serve account
   const [errore, setErrore] = useState(null)

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { EMAIL_CONTATTO } from '@/lib/contatto'
 
 /*
@@ -10,7 +10,7 @@ import { EMAIL_CONTATTO } from '@/lib/contatto'
  */
 
 export default function Contatti() {
-  usaTitoloPagina('Contatti · FreeHub')
+  useTitoloPagina('Contatti · FreeHub')
   return (
     <article className="mx-auto max-w-2xl space-y-6 text-sm leading-6 text-muted-foreground">
       <header className="space-y-1">

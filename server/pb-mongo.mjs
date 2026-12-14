@@ -187,6 +187,7 @@ class Collezione {
   /** Riga PocketBase → documento per le rotte: via i campi interni, «id» dal doc_id. */
   pulisci(riga) {
     if (!riga) return null
+    // eslint-disable-next-line no-unused-vars -- campi interni di PocketBase, tolti di proposito
     const { collectionId, collectionName, doc_id, ...valori } = riga
     return { ...valori, id: doc_id }
   }

@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { BookOpenCheck, Hexagon } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { supabase } from '@/lib/supabase'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 /*
  * Nuova password (C1, secondo passaggio): l'utente arriva qui dal link
@@ -14,7 +14,7 @@ import { usaTitoloPagina } from '@/lib/hooks'
  * qui basta scegliere la password nuova con supabase.auth.updateUser.
  */
 export default function NuovaPassword() {
-  usaTitoloPagina('Nuova password · FreeHub')
+  useTitoloPagina('Nuova password · FreeHub')
   const naviga = useNavigate()
   const { utente, pronto } = useAuth()
   const [password, setPassword] = useState('')

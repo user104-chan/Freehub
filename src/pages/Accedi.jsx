@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { BookOpenCheck, Hexagon } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
@@ -7,7 +7,7 @@ import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/
 import { Input } from '@/components/ui/input'
 import { Schede, SchedeContenuto, SchedeElenco, SchedeGrilletto } from '@/components/ui/schede'
 import { supabase } from '@/lib/supabase'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 // Traduce gli errori di Supabase in frasi leggibili
 function erroreLeggibile(errore) {
@@ -21,7 +21,7 @@ function erroreLeggibile(errore) {
 }
 
 export default function Accedi() {
-  usaTitoloPagina('Accedi · FreeHub')
+  useTitoloPagina('Accedi · FreeHub')
   const naviga = useNavigate()
   const { utente, pronto } = useAuth()
 

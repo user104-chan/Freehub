@@ -6,10 +6,10 @@ import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 export default function CreaCollezione() {
-  usaTitoloPagina('Crea collezione · FreeHub')
+  useTitoloPagina('Crea collezione · FreeHub')
   const naviga = useNavigate()
   const { utente, modalitaDati } = useAuth()
   const [titolo, setTitolo] = useState('')

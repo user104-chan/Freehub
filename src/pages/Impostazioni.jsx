@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, LogOut, Monitor, Moon, Save, Sun, Image, ImagePlus, X } from 'lucide-react'
+import { Check, LogOut, Monitor, Moon, Save, Sun, ImagePlus, X } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import * as db from '@/lib/db'
 import * as storage from '@/lib/storage'
 import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { useTema, usaTitoloPagina } from '@/lib/hooks'
+import { useTema, useTitoloPagina } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 
 const OPZIONI_TEMA = [
@@ -17,7 +17,7 @@ const OPZIONI_TEMA = [
 ]
 
 export default function Impostazioni() {
-  usaTitoloPagina('Impostazioni · Freehub')
+  useTitoloPagina('Impostazioni · Freehub')
   const { utente, profilo, pronto, modalitaDati, aggiornaProfiloLocale, esci } = useAuth()
   const { tema, impostaTema } = useTema()
   const [nome, setNome] = useState(profilo?.nome ?? '')

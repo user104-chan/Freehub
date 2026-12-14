@@ -2,7 +2,7 @@ import { Link, NavLink } from 'react-router-dom'
 import { ArrowLeft, MessageSquare, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 
 /*
@@ -17,7 +17,7 @@ const VOCI = [
 ]
 
 export default function StaffLayout({ children }) {
-  usaTitoloPagina('Staff · FreeHub')
+  useTitoloPagina('Staff · FreeHub')
   const { utente, èModeratore, pronto } = useAuth()
 
   if (!pronto) {

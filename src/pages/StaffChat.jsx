@@ -4,7 +4,7 @@ import * as db from '@/lib/db'
 import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
 import { Input } from '@/components/ui/input'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 /*
  * Chat interna dello staff: messaggi tra moderatori e admin, aggiornati
@@ -20,7 +20,7 @@ function ora(Data) {
 }
 
 export default function StaffChat() {
-  usaTitoloPagina('Chat staff · FreeHub')
+  useTitoloPagina('Chat staff · FreeHub')
   const { utente } = useAuth()
   const [messaggi, setMessaggi] = useState(null)
   const [errore, setErrore] = useState('')

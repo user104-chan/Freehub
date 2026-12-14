@@ -20,7 +20,7 @@ import * as db from '@/lib/db'
 import * as storage from '@/lib/storage'
 import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 
 // Estensione di un percorso file: «utenti/…/libro.EPUB» → «epub»
@@ -68,7 +68,9 @@ function LettoreEpub({ url, posizioneIniziale, tema, dimensione, destinazione, s
             if (libloLocationsPronte(libro)) {
               percentuale = Math.round(libro.locations.percentageFrom(posizione.start.cfi) * 100)
             }
-          } catch {}
+          } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
           suPosizione(posizione.start.cfi, percentuale)
         })
 
@@ -94,10 +96,14 @@ function LettoreEpub({ url, posizioneIniziale, tema, dimensione, destinazione, s
       attivo = false
       try {
         renditionLocale?.destroy()
-      } catch {}
+      } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
       try {
         libroRef.current?.destroy()
-      } catch {}
+      } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
       renditionRef.current = null
       libroRef.current = null
       setPronto(false)
@@ -131,13 +137,17 @@ function LettoreEpub({ url, posizioneIniziale, tema, dimensione, destinazione, s
           { fill: '#fbbf24', 'fill-opacity': '0.35', 'mix-blend-mode': 'multiply' },
         )
         annotazioni.current.set(voce.id, voce.valore)
-      } catch {}
+      } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
     }
     for (const [id, cfi] of annotazioni.current) {
       if (!segnalibri.some((v) => v.id === id)) {
         try {
           rendition.annotations.remove(cfi, 'highlight')
-        } catch {}
+        } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
         annotazioni.current.delete(id)
       }
     }
@@ -148,7 +158,9 @@ function LettoreEpub({ url, posizioneIniziale, tema, dimensione, destinazione, s
     if (!destinazione || !renditionRef.current) return
     try {
       renditionRef.current.display(destinazione.valore)
-    } catch {}
+    } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destinazione?.nonce, pronto])
 
@@ -156,7 +168,9 @@ function LettoreEpub({ url, posizioneIniziale, tema, dimensione, destinazione, s
   useEffect(() => {
     try {
       selezioneAttiva.current?.window.getSelection()?.removeAllRanges()
-    } catch {}
+    } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
   }, [selezionePulita])
 
   function vaiAvanti() {
@@ -245,7 +259,9 @@ function LettorePdf({ url, paginaIniziale, tema, scala, destinazione, suPosizion
       attivo = false
       try {
         documentoRef.current?.destroy()
-      } catch {}
+      } catch {
+            // Operazione «best effort»: se fallisce si prosegue
+          }
       documentoRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -268,7 +284,7 @@ function LettorePdf({ url, paginaIniziale, tema, scala, destinazione, suPosizion
       await pag.render({ canvasContext: tela.getContext('2d'), viewport: vista }).promise
       suPosizione(String(pagina), totale ? Math.round((pagina / totale) * 100) : null)
     })().catch(() => {})
-  }, [pagina, scala, totale, pronto, suPosizione])
+  }, [pagina, scala, totale, pronta, suPosizione])
 
   // Salta a un segnalibro richiesto dal genitore
   useEffect(() => {
@@ -420,7 +436,7 @@ export default function Leggi() {
   const [selezionePulita, setSelezionePulita] = useState(0)
   const [erroreLettore, setErroreLettore] = useState(null)
 
-  usaTitoloPagina(progetto ? `Leggi «${progetto.titolo}» · FreeHub` : 'FreeHub')
+  useTitoloPagina(progetto ? `Leggi «${progetto.titolo}» · FreeHub` : 'FreeHub')
 
   // Salvataggio attivo solo con account reale (niente demo, niente ospiti)
   const salvataggioAttivo = Boolean(utente && modalitaDati !== 'demo' && progetto?.id)

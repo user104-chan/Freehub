@@ -9,7 +9,8 @@ import { createClient } from '@supabase/supabase-js'
 import { valutaContenuto } from '../src/lib/moderazione.js'
 import { punteggioTendenza } from '../src/lib/trending.js'
 import { EMAIL_CONTATTO } from '../src/lib/contatto.js'
-import { LIMITI, ESTENSIONI_PIATTAFORMA, ESTENSIONI_IMMAGINI, estensioneDi } from '../src/lib/limiti.js'
+import { validaPubblicazione } from './validazione.mjs'
+import { LIMITI } from '../src/lib/limiti.js'
 import { scansionaBuffer } from './clamav.js'
 
 const app = express()
@@ -155,6 +156,7 @@ function routeModeratore(handler) {
 
 function proiezione(doc) {
   if (!doc) return null
+  // eslint-disable-next-line no-unused-vars -- _id è tolto di proposito
   const { _id, ...valori } = doc
   return valori
 }
@@ -502,81 +504,28 @@ app.post('/api/projects', limiteAzione, routeProtetta(async (req, res) => {
       file_dimensione: Number.isFinite(Number(f.file_dimensione)) ? Number(f.file_dimensione) : 0,
     }))
 
-  // ── (B1) Validazione dei file lato server ──
-  // Il client già controlla in Pubblica.jsx; il server ricontrolla, perché
-  // il client non conta. I percorsi devono stare nella cartella dell'autore
-  // nell'archivio (utenti/<suo-id>/…) e avere un'estensione ammessa.
-  const percorsoValido = (percorso) =>
-    typeof percorso === 'string' && percorso.length <= 500 &&
-    percorso.startsWith(`utenti/${req.account.id}/`)
-
-  const èLibro = corpo.tipo === 'libro'
-  if (èLibro) {
-    // Libro: un file unico EPUB, PDF o TXT nella cartella dell'autore
-    const estensioneLibro = estensioneDi(corpo.file_nome)
-    if (
-      !percorsoValido(corpo.file_path) ||
-      !ESTENSIONI_PIATTAFORMA.libro.includes(estensioneLibro)
-    ) {
-      throw erroreHttp(400, 'Il file del libro non è valido: sono ammessi EPUB, PDF o TXT.')
-    }
-    if ((Number(corpo.file_dimensione) || 0) > LIMITI.dimensioneMassimaFile) {
-      throw erroreHttp(400, 'Il file del libro supera il limite di 100 MB.')
-    }
-  } else {
-    // Giochi e app: ogni file deve avere l'estensione prevista per il suo sistema
-    for (const f of files) {
-      if (!ESTENSIONI_PIATTAFORMA[f.piattaforma]?.includes(estensioneDi(f.file_nome))) {
-        throw erroreHttp(
-          400,
-          `Il file «${f.file_nome}» non è ammesso per ${f.piattaforma}: estensioni ammesse ${ESTENSIONI_PIATTAFORMA[f.piattaforma].join(', ')}.`,
-        )
-      }
-      if ((f.file_dimensione ?? 0) > LIMITI.dimensioneMassimaFile) {
-        throw erroreHttp(400, `Il file «${f.file_nome}» supera il limite di 100 MB.`)
-      }
-      if (!percorsoValido(f.file_path)) {
-        throw erroreHttp(400, `Percorso del file «${f.file_nome}» non valido.`)
-      }
-    }
-  }
-
-  // Copertina e screenshot: solo immagini, nella cartella dell'autore, al massimo 6
-  if (corpo.cover_path != null) {
-    if (!percorsoValido(corpo.cover_path) || !ESTENSIONI_IMMAGINI.includes(estensioneDi(corpo.cover_path))) {
-      throw erroreHttp(400, 'La copertina deve essere un immagine (WebP, JPG, PNG o GIF).')
-    }
-  }
-  if (corpo.immagini != null) {
-    if (!Array.isArray(corpo.immagini) || corpo.immagini.length > LIMITI.massimoImmagini) {
-      throw erroreHttp(400, `Al massimo ${LIMITI.massimoImmagini} screenshot per progetto.`)
-    }
-    for (const immagine of corpo.immagini) {
-      if (!percorsoValido(immagine) || !ESTENSIONI_IMMAGINI.includes(estensioneDi(immagine))) {
-        throw erroreHttp(400, 'Le immagini devono essere WebP, JPG, PNG o GIF.')
-      }
-    }
-  }
-
-  // Quota per utente (solo in modalità API): la somma dei file già pubblicati
-  // più i nuovi non deve superare il tetto condiviso in src/lib/limiti.js.
-  function dimensioneProgetto(p) {
-    if (Array.isArray(p.files) && p.files.length > 0) {
-      return p.files.reduce((t, f) => t + (Number(f.file_dimensione) || 0), 0)
-    }
-    return Number(p.file_dimensione) || 0
-  }
+  // ── (B1) Validazione dei file lato server (funzione pura, testata in Vitest)
+  // e controllo della quota per utente: la logica vive in server/validazione.mjs
   const precedenti = await db.collection('projects')
     .find({ autore_id: req.account.id })
     .toArray()
-  const giàUsato = precedenti.reduce((t, p) => t + dimensioneProgetto(p), 0)
-  const nuovoTotale = giàUsato +
-    (èLibro
-      ? Number(corpo.file_dimensione) || 0
-      : files.reduce((t, f) => t + (f.file_dimensione ?? 0), 0))
-  if (nuovoTotale > LIMITI.quotaPerUtente) {
-    throw erroreHttp(400, 'Hai raggiunto la tua quota di spazio (500 MB): elimina un progetto per liberare spazio.')
-  }
+  const èLibro = corpo.tipo === 'libro'
+  const erroreValidazione = validaPubblicazione(
+    {
+      titolo,
+      tipo: corpo.tipo,
+      diritti_confermati: corpo.diritti_confermati,
+      file_path: corpo.file_path,
+      file_nome: corpo.file_nome,
+      file_dimensione: corpo.file_dimensione,
+      files,
+      cover_path: corpo.cover_path,
+      immagini: corpo.immagini,
+    },
+    req.account.id,
+    precedenti,
+  )
+  if (erroreValidazione) throw erroreHttp(erroreValidazione.status, erroreValidazione.message)
 
   const progetto = {
     id: randomUUID(),

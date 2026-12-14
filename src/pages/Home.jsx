@@ -6,7 +6,7 @@ import CardProgetto from '@/components/CardProgetto'
 import Copertina from '@/components/Copertina'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/context/AuthContext'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { cn, formattaNumero } from '@/lib/utils'
 import { urlPubblico } from '@/lib/storage'
 
@@ -72,7 +72,7 @@ function RigaProgetti({ titolo, descrizione, icona: Icona, progetti, collegament
 }
 
 export default function Home() {
-  usaTitoloPagina('Freehub — giochi, app e libri da scoprire', {
+  useTitoloPagina('Freehub — giochi, app e libri da scoprire', {
     descrizione: 'Scopri, installa e leggi giochi, app e libri digitali creati dalla community indipendente di FreeHub.',
   })
   const { utente } = useAuth()

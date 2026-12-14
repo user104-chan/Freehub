@@ -6,7 +6,7 @@ import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { supabase } from '@/lib/supabase'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 /*
  * Richiesta del ripristino della password (C1): Supabase Auth invia un'email
@@ -14,7 +14,7 @@ import { usaTitoloPagina } from '@/lib/hooks'
  * rivela se l'email esiste già nel sito.
  */
 export default function RecuperaPassword() {
-  usaTitoloPagina('Ripristina la password · FreeHub')
+  useTitoloPagina('Ripristina la password · FreeHub')
   const { utente, pronto } = useAuth()
   const [email, setEmail] = useState('')
   const [inviato, setInviato] = useState(false)

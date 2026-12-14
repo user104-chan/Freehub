@@ -4,13 +4,12 @@ import { Hash, UserRound } from 'lucide-react'
 import * as db from '@/lib/db'
 import CardProgetto from '@/components/CardProgetto'
 import { GrigliaCaricamento } from '@/components/Caricamento'
-import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { Bottone } from '@/components/ui/bottone'
 import { useAuth } from '@/context/AuthContext'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 export default function Collezione() {
-  usaTitoloPagina('Collezione · FreeHub')
+  useTitoloPagina('Collezione · FreeHub')
   const { slug } = useParams()
   const naviga = useNavigate()
   const { utente } = useAuth()

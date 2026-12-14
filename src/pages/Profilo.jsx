@@ -10,7 +10,7 @@ import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
 import { Bottone } from '@/components/ui/bottone'
 import { useAuth } from '@/context/AuthContext'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { tempoTrascorso } from '@/lib/utils'
 
 // Somma un contatore (like_count, download_count, …) su tutti i progetti
@@ -116,7 +116,7 @@ export default function Profilo() {
     }
   }
 
-  usaTitoloPagina(dati?.persona ? `${dati.persona.nome} (@${dati.persona.username}) · FreeHub` : 'FreeHub')
+  useTitoloPagina(dati?.persona ? `${dati.persona.nome} (@${dati.persona.username}) · FreeHub` : 'FreeHub')
 
   if (errore) return <ErroreCaricamento onRiprova={() => setTentativo((t) => t + 1)} />
   if (dati === undefined) return <GrigliaCaricamento numero={4} />

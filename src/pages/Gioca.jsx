@@ -12,7 +12,7 @@ import * as db from '@/lib/db'
 import * as storage from '@/lib/storage'
 import { filePerPiattaforma } from '@/lib/utils'
 import { Bottone } from '@/components/ui/bottone'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 // «Gioca nel browser»: il file HTML autonomo del progetto gira dentro un
 // iframe con l'attributo sandbox (specifica Fase 4). Nella sandbox mancano
@@ -27,7 +27,7 @@ export default function Gioca() {
   const [chiaveFrame, setChiaveFrame] = useState(0) // per ricaricare il gioco
   const rifFrame = useRef(null)
 
-  usaTitoloPagina(progetto ? `Gioca a «${progetto.titolo}» · FreeHub` : 'FreeHub')
+  useTitoloPagina(progetto ? `Gioca a «${progetto.titolo}» · FreeHub` : 'FreeHub')
 
   // Carica il progetto e l'indirizzo del suo file HTML
   useEffect(() => {

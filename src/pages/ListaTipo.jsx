@@ -5,7 +5,7 @@ import Chip from '@/components/Chip'
 import CardProgetto from '@/components/CardProgetto'
 import { GrigliaCaricamento } from '@/components/Caricamento'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 // Testata e descrizione di ogni sezione
 const CONFIG_SEZIONE = {
@@ -35,7 +35,7 @@ const ORDINI = [
 // Sezione «tutto di un tipo»: /giochi · /app · /libri
 export default function ListaTipo({ tipo }) {
   const config = CONFIG_SEZIONE[tipo]
-  usaTitoloPagina(`${config.titolo} · FreeHub`)
+  useTitoloPagina(`${config.titolo} · FreeHub`)
 
   const [lista, setLista] = useState(null)
   const [ordine, setOrdine] = useState('tendenza')

@@ -7,11 +7,11 @@ import { GrigliaCaricamento } from '@/components/Caricamento'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { Bottone } from '@/components/ui/bottone'
 import { useAuth } from '@/context/AuthContext'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 
 // I tuoi preferiti: tutti i progetti a cui hai messo «mi piace» (/preferiti)
 export default function Preferiti() {
-  usaTitoloPagina('Preferiti · FreeHub')
+  useTitoloPagina('Preferiti · FreeHub')
   const { utente, modalitaDati } = useAuth()
   const [lista, setLista] = useState(undefined) // undefined = carica, null = serve account
   const [errore, setErrore] = useState(null)

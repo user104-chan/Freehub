@@ -5,10 +5,9 @@ import * as db from '@/lib/db'
 import { riassuntoSegnalazioni } from '@/lib/moderazione'
 import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
-import { Card, CardContenuto } from '@/components/ui/card'
 import { BadgeTipo } from '@/components/ui/badge'
 import { Schede, SchedeContenuto, SchedeElenco, SchedeGrilletto } from '@/components/ui/schede'
-import { usaTitoloPagina } from '@/lib/hooks'
+import { useTitoloPagina } from '@/lib/hooks'
 import { cn, tempoTrascorso, formattaDimensione } from '@/lib/utils'
 
 // Riga di un progetto in coda
@@ -176,7 +175,7 @@ function RigaGruppoSegnalazioni({ gruppo, suRisolvi, staLavorando }) {
 
 // Pannello di moderazione: solo moderatori e admin
 export default function Admin() {
-  usaTitoloPagina('Moderazione · FreeHub')
+  useTitoloPagina('Moderazione · FreeHub')
   const { utente, èModeratore, pronto, modalitaDati } = useAuth()
 
   const [scheda, setScheda] = useState('coda')
