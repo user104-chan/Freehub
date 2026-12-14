@@ -39,6 +39,8 @@ const COLLEZIONI = [
       ['files', 'json'],
       ['stato', 'text'],
       ['in_evidenza', 'bool'],
+      ['diritti_confermati', 'bool'],
+      ['diritti_confermati_at', 'text'],
       ['like_count', 'number'],
       ['download_count', 'number'],
       ['commenti_count', 'number'],

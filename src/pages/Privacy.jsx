@@ -1,4 +1,5 @@
 import { usaTitoloPagina } from '@/lib/hooks'
+import { EMAIL_CONTATTO } from '@/lib/contatto'
 
 /*
  * Informativa sul trattamento dei dati personali (GDPR).
@@ -28,7 +29,7 @@ export default function Privacy() {
         digitali e interagire con i contenuti degli altri. Questa pagina spiega, in modo semplice,
         quali dati raccogliamo e come li usiamo. Il responsabile del trattamento è
         <strong className="text-foreground"> Freehub's creator</strong>, contattabile
-        all'indirizzo <strong className="text-foreground">FreeHubCreator@protonmail.com</strong>.
+        all'indirizzo <strong className="text-foreground">{EMAIL_CONTATTO}</strong>.
       </p>
 
       <Sezione titolo="Quali dati raccogliamo">
@@ -80,7 +81,7 @@ export default function Privacy() {
           Puoi accedere ai tuoi dati, correggerli, esportarli o cancellarli, e puoi revocare i
           consensi in qualsiasi momento. Le impostazioni del profilo si gestiscono da
           «Impostazioni»; per ogni altra richiesta scrivi a
-          <strong className="text-foreground"> FreeHubCreator@protonmail.com</strong>. Hai anche diritto di
+          <strong className="text-foreground">{EMAIL_CONTATTO}</strong>. Hai anche diritto di
           reclamo presso il Garante per la protezione dei dati personali.
         </p>
       </Sezione>

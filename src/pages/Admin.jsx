@@ -119,8 +119,16 @@ function RigaCommentoNascosto({ commento, suRiapri, suElimina, staLavorando }) {
   )
 }
 
+// Etichetta leggibile del tipo di contenuto segnalato
+const ETICHETTA_TARGET = { progetto: 'Progetto', commento: 'Commento', utente: 'Profilo' }
+
 // Un gruppo di segnalazioni sullo stesso contenuto, con riassunto dell'AI
 function RigaGruppoSegnalazioni({ gruppo, suRisolvi, staLavorando }) {
+  const linkTarget = gruppo.target_slug
+    ? `/p/${gruppo.target_slug}`
+    : gruppo.target_username
+      ? `/u/${gruppo.target_username}`
+      : null
   return (
     <li className="rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -132,6 +140,9 @@ function RigaGruppoSegnalazioni({ gruppo, suRisolvi, staLavorando }) {
         >
           {gruppo.aperte > 0 ? `${gruppo.aperte} aperte` : 'risolte ✓'}
         </span>
+        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+          {ETICHETTA_TARGET[gruppo.target_tipo] ?? 'Contenuto'}
+        </span>
         <p className="min-w-0 flex-1 text-sm">{gruppo.riassunto}</p>
         {gruppo.aperte > 0 && (
           <Bottone variante="contorno" dimensione="sm" disabled={staLavorando} onClick={suRisolvi}>
@@ -139,7 +150,19 @@ function RigaGruppoSegnalazioni({ gruppo, suRisolvi, staLavorando }) {
           </Bottone>
         )}
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">contenuto {gruppo.target_id.slice(0, 8)}…</p>
+      {linkTarget ? (
+        <Link
+          to={linkTarget}
+          className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+        >
+          {gruppo.target_etichetta ?? `contenuto ${gruppo.target_id.slice(0, 8)}…`}{' '}
+          <ExternalLink className="size-3" aria-hidden="true" />
+        </Link>
+      ) : (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {gruppo.target_etichetta ?? `contenuto ${gruppo.target_id.slice(0, 8)}…`}
+        </p>
+      )}
       {gruppo.dettagli.length > 1 && (
         <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
           {gruppo.dettagli.map((dettaglio, i) => (
@@ -295,7 +318,7 @@ export default function Admin() {
                   suScansiona={(progetto) => conRicarica(() => db.scansionaProgetto(progetto.id))}
                   suElimina={(progetto) => {
                     if (window.confirm(`Eliminare davvero «${progetto.titolo}»? Non si può annullare.`)) {
-                      conRicarica(() => db.eliminaProgetto(progetto))
+                      conRicarica(() => db.eliminaProgetto(progetto, utente.id))
                     }
                   }}
                 />
@@ -320,7 +343,7 @@ export default function Admin() {
                   suNascondi={() => {}}
                   suElimina={(progetto) => {
                     if (window.confirm(`Eliminare davvero «${progetto.titolo}»? Non si può annullare.`)) {
-                      conRicarica(() => db.eliminaProgetto(progetto))
+                      conRicarica(() => db.eliminaProgetto(progetto, utente.id))
                     }
                   }}
                 />
@@ -346,7 +369,7 @@ export default function Admin() {
                   suRiapri={() => conRicarica(() => db.riapriCommento(c.id))}
                   suElimina={() => {
                     if (window.confirm('Eliminare davvero questo commento? Non si può annullare.')) {
-                      conRicarica(() => db.eliminaCommento(c.id))
+                      conRicarica(() => db.eliminaCommento(c.id, c, utente.id))
                     }
                   }}
                 />

@@ -66,6 +66,11 @@ create index if not exists projects_autore_idx  on public.projects (autore_id);
 alter table public.projects add column if not exists punteggio_ai numeric;
 alter table public.projects add column if not exists motivo_ai    text;
 
+-- (A4) Conferma dei diritti sul contenuto: casella obbligatoria in
+-- Pubblica. Il server la ricontrolla prima di salvare il progetto.
+alter table public.projects add column if not exists diritti_confermati    boolean not null default false;
+alter table public.projects add column if not exists diritti_confermati_at timestamptz;
+
 -- (Fase 6, opzionale) Esito della scansione antivirus del file, quando il
 -- modulo ClamAV verrà attivato: esito leggibile («pulito», «infetto», …)
 -- e momento della scansione. Colonne innocue finché non serve.
@@ -497,7 +502,7 @@ create policy "Le tue interazioni restano tue" on public.interazioni
 create table if not exists public.notifiche (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references public.profiles on delete cascade,  -- destinatario
-  tipo        text not null check (tipo in ('like', 'commento', 'risposta', 'segui', 'menzione')),
+  tipo        text not null check (tipo in ('like', 'commento', 'risposta', 'segui', 'menzione', 'moderazione')),
   testo       text not null,
   progetto_id uuid references public.projects on delete cascade,
   progetto_slug text,                                          -- per il link dalla lista
@@ -507,6 +512,12 @@ create table if not exists public.notifiche (
 );
 create index if not exists notifiche_destinatario on public.notifiche (user_id, creato_il desc);
 
+-- Il tipo «moderazione» è arrivato dopo i primi install: migrazione idempotente
+-- per i database esistenti (il vincolo si chiama notifiche_tipo_check).
+alter table public.notifiche drop constraint if exists notifiche_tipo_check;
+alter table public.notifiche add constraint notifiche_tipo_check
+  check (tipo in ('like', 'commento', 'risposta', 'segui', 'menzione', 'moderazione'));
+
 alter table public.notifiche enable row level security;
 drop policy if exists "Lettura delle proprie notifiche" on public.notifiche;
 create policy "Lettura delle proprie notifiche" on public.notifiche
@@ -514,6 +525,31 @@ create policy "Lettura delle proprie notifiche" on public.notifiche
 drop policy if exists "Aggiornamento delle proprie notifiche" on public.notifiche;
 create policy "Aggiornamento delle proprie notifiche" on public.notifiche
   for update to authenticated using (user_id = auth.uid());
+
+-- Notifica di moderazione all'autore di un contenuto (A3): la chiamano i
+-- moderatori e l'admin quando nascondono o rimuovono qualcosa. security
+-- definer perché scrive in notifiche per conto del sistema; dentro verifica
+-- il ruolo di chi chiama: un utente qualunque non può inventare notifiche.
+create or replace function public.notifica_moderazione(
+  id_destinatario uuid,
+  testo_notifica  text,
+  id_progetto     uuid default null,
+  slug_progetto   text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(public.ruolo_utente(), 'utente') not in ('moderatore', 'admin') then
+    raise exception 'Solo moderatori e admin possono inviare notifiche di moderazione';
+  end if;
+  insert into public.notifiche (user_id, tipo, testo, progetto_id, progetto_slug, autore_id, letto)
+  values (id_destinatario, 'moderazione', testo_notifica, id_progetto, slug_progetto, null, false);
+end;
+$$;
+grant execute on function public.notifica_moderazione(uuid, text, uuid, text) to authenticated;
 
 -- Funzione comune dei tre trigger: crea la notifica. security definer perché
 -- scrive nella tabella notifiche per conto del sistema (niente policy di insert).

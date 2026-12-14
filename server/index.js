@@ -4,6 +4,7 @@ import express from 'express'
 import { apriPocketBase } from './pb-mongo.mjs'
 import { createClient } from '@supabase/supabase-js'
 import { valutaContenuto } from '../src/lib/moderazione.js'
+import { EMAIL_CONTATTO } from '../src/lib/contatto.js'
 import { scansionaBuffer } from './clamav.js'
 
 const app = express()
@@ -331,6 +332,10 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
   if (!titolo || titolo.length > 120 || !['gioco', 'app', 'libro'].includes(corpo.tipo)) {
     throw erroreHttp(400, 'Titolo o tipo di progetto non valido.')
   }
+  // Diritti sul contenuto: la casella è obbligatoria, anche lato server
+  if (corpo.diritti_confermati !== true) {
+    throw erroreHttp(400, 'Conferma di avere i diritti per pubblicare questo contenuto.')
+  }
 
   const db = database()
   const slug = await slugDisponibile(db.collection('projects'), titolo)
@@ -376,6 +381,9 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
     autore_id: req.account.id,
     stato: statoAi,
     in_evidenza: false,
+    // La conferma dei diritti la timbra il server: il valore del client non conta
+    diritti_confermati: true,
+    diritti_confermati_at: new Date(),
     like_count: 0,
     download_count: 0,
     commenti_count: 0,
@@ -394,8 +402,21 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
       target_id: progetto.id,
       punteggio_ai: giudizio.punteggio,
       motivo_ai: progetto.motivo_ai,
-      stato: statoAi === 'nascosto' ? 'in_attesa' : 'in_attesa',
+      stato: 'in_attesa',
       creato_il: new Date(),
+    })
+    // L'autore sa sempre cosa succede al suo progetto (senza punteggi interni)
+    await creaNotifica({
+      destinatario: req.account.id,
+      attore: null,
+      tipo: 'moderazione',
+      progettoId: progetto.id,
+      testo: testoModerazione(
+        statoAi === 'nascosto' ? 'nascosto' : 'in_revisione',
+        'progetto',
+        progetto.titolo,
+        giudizio.motivi.join(', '),
+      ),
     })
   }
 
@@ -435,11 +456,18 @@ app.get('/api/moderation/projects', routeModeratore(async (_req, res) => {
 }))
 
 app.patch('/api/moderation/projects/:id/status', routeModeratore(async (req, res) => {
-  const { stato } = req.body ?? {}
+  const { stato, motivo } = req.body ?? {}
   if (!idValido(req.params.id) || !['approvato', 'nascosto'].includes(stato)) {
     throw erroreHttp(400, 'Stato o progetto non valido.')
   }
   const db = database()
+  // Mi servono autore e titolo per avvisare l'autore della decisione
+  const progetto = await db.collection('projects').findOne(
+    { id: req.params.id },
+    { projection: { autore_id: 1, titolo: 1, motivo_ai: 1 } },
+  )
+  if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
+
   const risultato = await db.collection('projects').updateOne(
     { id: req.params.id },
     { $set: { stato, aggiornato_il: new Date() } },
@@ -451,6 +479,21 @@ app.patch('/api/moderation/projects/:id/status', routeModeratore(async (req, res
     { target_tipo: 'progetto', target_id: req.params.id, stato: 'in_attesa' },
     { $set: { stato: 'chiusa' } },
   )
+
+  // L'autore riceve una notifica leggibile della decisione (mai punteggi AI).
+  // Motivo: quello scritto dal moderatore, oppure i motivi già salvati dall'AI.
+  await creaNotifica({
+    destinatario: progetto.autore_id,
+    attore: null,
+    tipo: 'moderazione',
+    progettoId: req.params.id,
+    testo: testoModerazione(
+      stato === 'approvato' ? 'approvato' : 'nascosto',
+      'progetto',
+      progetto.titolo,
+      (typeof motivo === 'string' && motivo.trim()) || progetto.motivo_ai,
+    ),
+  })
   res.json({ ok: true })
 }))
 
@@ -502,6 +545,24 @@ app.patch('/api/moderation/comments/:id', routeModeratore(async (req, res) => {
     { target_tipo: 'commento', target_id: commento.id, stato: 'in_attesa' },
     { $set: { stato: 'chiusa' } },
   )
+
+  // Quando il commento viene nascosto, l'autore scopre il perché
+  if (nascosto) {
+    const progetto = await db.collection('projects')
+      .findOne({ id: commento.project_id }, { projection: { titolo: 1, slug: 1 } })
+    await creaNotifica({
+      destinatario: commento.user_id,
+      attore: null,
+      tipo: 'moderazione',
+      progettoId: commento.project_id,
+      testo: testoModerazione(
+        'nascosto',
+        'commento',
+        progetto?.titolo ?? 'un progetto',
+        commento.motivo_ai,
+      ),
+    })
+  }
   res.json({ ok: true })
 }))
 
@@ -724,34 +785,155 @@ app.delete('/api/projects/:id', routeProtetta(async (req, res) => {
       { target_tipo: 'commento', target_id: { $in: idCommenti } },
     ],
   })
+
+  // Se a cancellare è un admin (non l'autore stesso), l'autore lo scopre
+  if (progetto.autore_id !== req.account.id) {
+    await creaNotifica({
+      destinatario: progetto.autore_id,
+      attore: null,
+      tipo: 'moderazione',
+      testo: testoModerazione('rimosso', 'progetto', progetto.titolo, progetto.motivo_ai),
+    })
+  }
   res.json({ ok: true })
 }))
 
+// Si può segnalare un progetto, un commento o un profilo: nient'altro.
+const TIPI_SEGNALABILI = ['progetto', 'commento', 'utente']
+
 app.post('/api/reports', routeProtetta(async (req, res) => {
-  const { target_id, motivo } = req.body ?? {}
-  if (!idValido(target_id) || typeof motivo !== 'string' || !motivo.trim()) {
+  const { target_tipo = 'progetto', target_id, motivo } = req.body ?? {}
+  if (
+    !TIPI_SEGNALABILI.includes(target_tipo) ||
+    !idValido(target_id) ||
+    typeof motivo !== 'string' || !motivo.trim() || motivo.trim().length > 1000
+  ) {
     throw erroreHttp(400, 'Segnalazione non valida.')
   }
+  const db = database()
+
+  // Il target deve esistere davvero, secondo il suo tipo
+  if (target_tipo === 'progetto') {
+    const progetto = await db.collection('projects').findOne({ id: target_id }, { projection: { _id: 1 } })
+    if (!progetto) throw erroreHttp(404, 'Progetto non trovato.')
+  } else if (target_tipo === 'commento') {
+    const commento = await db.collection('comments').findOne({ id: target_id }, { projection: { _id: 1 } })
+    if (!commento) throw erroreHttp(404, 'Commento non trovato.')
+  } else {
+    if (target_id === req.account.id) throw erroreHttp(400, 'Non puoi segnalare il tuo profilo.')
+    if (supabasePubblico) {
+      const { data: profilo } = await supabasePubblico
+        .from('profiles')
+        .select('id')
+        .eq('id', target_id)
+        .maybeSingle()
+      if (!profilo) throw erroreHttp(404, 'Profilo non trovato.')
+    }
+  }
+
+  // Una sola segnalazione per utente per contenuto: i tentativi ripetuti
+  // gonfierebbero la coda senza aggiungere informazioni.
+  const giàPresente = await db.collection('reports').findOne(
+    { user_id: req.account.id, target_tipo, target_id },
+    { projection: { id: 1 } },
+  )
+  if (giàPresente) {
+    throw erroreHttp(409, 'Hai già segnalato questo contenuto: la moderazione lo valuterà.')
+  }
+
   const segnalazione = {
     id: randomUUID(),
-    target_tipo: 'progetto',
+    target_tipo,
     target_id,
     motivo: motivo.trim(),
     user_id: req.account.id,
     stato: 'aperta',
     creato_il: new Date(),
   }
-  await database().collection('reports').insertOne(segnalazione)
+  await db.collection('reports').insertOne(segnalazione)
   res.status(201).json({ id: segnalazione.id })
 }))
 
+// Elenco segnalazioni (solo staff): arricchito con un'etichetta leggibile e,
+// dove esiste, un link al contenuto (slug del progetto, username del profilo).
 app.get('/api/moderation/reports', routeModeratore(async (_req, res) => {
-  const righe = await database().collection('reports')
+  const db = database()
+  const righe = await db.collection('reports')
     .find({})
     .sort({ creato_il: -1 })
     .limit(100)
     .toArray()
-  res.json(righe.map(proiezione))
+
+  // Raggruppo gli id per tipo: una sola domanda al database per ogni gruppo
+  const idProgetti = righe.filter((r) => r.target_tipo === 'progetto').map((r) => r.target_id)
+  const idCommenti = righe.filter((r) => r.target_tipo === 'commento').map((r) => r.target_id)
+  const idProfili = righe.filter((r) => r.target_tipo === 'utente').map((r) => r.target_id)
+
+  const progetti = new Map()
+  if (idProgetti.length) {
+    for (const p of await db.collection('projects')
+      .find({ id: { $in: idProgetti } }, { projection: { id: 1, titolo: 1, slug: 1 } })
+      .toArray()) {
+      progetti.set(p.id, p)
+    }
+  }
+  const commenti = new Map()
+  if (idCommenti.length) {
+    for (const c of await db.collection('comments')
+      .find({ id: { $in: idCommenti } }, { projection: { id: 1, project_id: 1, testo: 1 } })
+      .toArray()) {
+      commenti.set(c.id, c)
+    }
+  }
+  const profili = new Map()
+  if (idProfili.length && supabasePubblico) {
+    const { data } = await supabasePubblico
+      .from('profiles')
+      .select('id, username, nome')
+      .in('id', idProfili)
+    for (const p of data ?? []) profili.set(p.id, p)
+  }
+
+  // Slug dei progetti dei commenti (per il link «vai al commento»)
+  const idProgettiDeiCommenti = [...commenti.values()].map((c) => c.project_id)
+  if (idProgettiDeiCommenti.length) {
+    for (const p of await db.collection('projects')
+      .find({ id: { $in: idProgettiDeiCommenti } }, { projection: { id: 1, titolo: 1, slug: 1 } })
+      .toArray()) {
+      progetti.set(p.id, p)
+    }
+  }
+
+  const arricchite = righe.map((r) => {
+    const base = {
+      ...proiezione(r),
+      target_etichetta: `contenuto ${r.target_id.slice(0, 8)}…`,
+      target_slug: null,
+      target_username: null,
+    }
+    if (r.target_tipo === 'progetto') {
+      const p = progetti.get(r.target_id)
+      if (p) {
+        base.target_etichetta = p.titolo
+        base.target_slug = p.slug
+      }
+    } else if (r.target_tipo === 'commento') {
+      const c = commenti.get(r.target_id)
+      const p = c ? progetti.get(c.project_id) : null
+      base.target_etichetta = c
+        ? `commento su «${p?.titolo ?? '?'}»: ${String(c.testo).slice(0, 60)}…`
+        : '(commento eliminato)'
+      base.target_slug = p?.slug ?? null
+    } else {
+      const profilo = profili.get(r.target_id)
+      if (profilo) {
+        base.target_etichetta = `profilo di ${profilo.nome || profilo.username}`
+        base.target_username = profilo.username
+      }
+    }
+    return base
+  })
+  res.json(arricchite)
 }))
 
 app.patch('/api/moderation/reports/:id/resolve', routeModeratore(async (req, res) => {
@@ -792,11 +974,13 @@ async function nomeDi(id) {
 
 // Crea la notifica. Non viene mai notificato chi ha causato l'evento; se la
 // creazione fallisce l'azione prosegue comunque (loggiamo e basta).
-async function creaNotifica({ destinatario, attore, tipo, progettoId }) {
+// Per le notifiche di moderazione (tipo «moderazione») si passa «testo» già
+// pronto e «attore» resta null: a scrivere è lo staff, non un altro utente.
+async function creaNotifica({ destinatario, attore, tipo, progettoId, testo }) {
   if (!destinatario || destinatario === attore) return
   try {
     const [nome, trovato] = await Promise.all([
-      nomeDi(attore),
+      attore ? nomeDi(attore) : Promise.resolve(null),
       progettoId
         ? database().collection('projects').findOne({ id: progettoId }, { projection: { titolo: 1, slug: 1 } })
         : Promise.resolve(null),
@@ -812,16 +996,36 @@ async function creaNotifica({ destinatario, attore, tipo, progettoId }) {
       id: randomUUID(),
       user_id: destinatario,   // destinatario
       tipo,
-      testo: frasi[tipo] ?? `Nuova azione di ${nome}`,
+      testo: testo ?? frasi[tipo] ?? `Nuova azione di ${nome}`,
       progetto_id: progettoId ?? null,
       progetto_slug: trovato?.slug ?? null,   // per il link dalla lista notifiche
-      autore_id: attore,       // chi l'ha causata
+      autore_id: attore ?? null,   // chi l'ha causata (null = lo staff/sistema)
       letto: false,
       creato_il: new Date(),
     })
   } catch (errore) {
     console.error('Notifica non creata:', errore.message)
   }
+}
+
+// Testo leggibile per l'autore quando la moderazione tocca il suo contenuto.
+// I motivi dell'AI (frasi brevi in italiano) si possono mostrare: contengono
+// la motivazione, mai il punteggio numerico interno.
+function testoModerazione(azione, cosa, titoloProgetto, motivo) {
+  const causa = motivo ? ` Motivo: ${motivo}.` : ''
+  if (azione === 'in_revisione') {
+    return `Il tuo ${cosa} «${titoloProgetto}» è in revisione: un moderatore lo controllerà a breve.`
+  }
+  if (azione === 'nascosto') {
+    return `Il tuo ${cosa} «${titoloProgetto}» è stato nascosto dalla moderazione.${causa} Se pensi che sia un errore, scrivi a ${EMAIL_CONTATTO}.`
+  }
+  if (azione === 'rimosso') {
+    return `Il tuo ${cosa} «${titoloProgetto}» è stato rimosso dalla moderazione.${causa} Se pensi che sia un errore, scrivi a ${EMAIL_CONTATTO}.`
+  }
+  if (azione === 'approvato') {
+    return `Il tuo ${cosa} «${titoloProgetto}» è stato approvato ed è ora online.`
+  }
+  return `Aggiornamento di moderazione sul tuo ${cosa} «${titoloProgetto}».`
 }
 
 /* ── Community (Fase 3): like, commenti/recensioni, follow, preferiti ──
@@ -1014,6 +1218,16 @@ app.post('/api/projects/:id/comments', routeProtetta(async (req, res) => {
       stato: 'in_attesa',
       creato_il: new Date(),
     })
+    // Commento nascosto dall'AI: l'autore scopre subito il motivo, leggibile
+    if (giudizio.rischio === 'alto') {
+      await creaNotifica({
+        destinatario: req.account.id,
+        attore: null,
+        tipo: 'moderazione',
+        progettoId: progetto.id,
+        testo: testoModerazione('nascosto', 'commento', progetto.titolo, giudizio.motivi.join(', ')),
+      })
+    }
   }
 
   const [conAutore] = await conAutori([proiezione(commento)])
@@ -1062,9 +1276,27 @@ app.delete('/api/comments/:id', routeProtetta(async (req, res) => {
   }
 
   const figli = await commenti.countDocuments({ parent_id: commento.id })
+  const eliminati = await commenti.find({ $or: [{ id: commento.id }, { parent_id: commento.id }] })
+    .toArray()
   await commenti.deleteMany({ $or: [{ id: commento.id }, { parent_id: commento.id }] })
   await database().collection('projects')
     .updateOne({ id: commento.project_id }, { $inc: { commenti_count: -(1 + figli) } })
+
+  // Se a cancellare è lo staff (non l'autore), chi ha scritto lo scopre.
+  // Vale per ogni commento toccato, comprese le risposte eliminate insieme.
+  if (commento.user_id !== req.account.id) {
+    const progetto = await database().collection('projects')
+      .findOne({ id: commento.project_id }, { projection: { titolo: 1 } })
+    const autoriAvvisare = [...new Set(eliminati.map((c) => c.user_id))]
+    for (const autore of autoriAvvisare) {
+      await creaNotifica({
+        destinatario: autore,
+        attore: null,
+        tipo: 'moderazione',
+        testo: testoModerazione('rimosso', 'commento', progetto?.titolo ?? 'un progetto'),
+      })
+    }
+  }
   res.json({ ok: true })
 }))
 

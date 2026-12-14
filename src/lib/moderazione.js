@@ -171,12 +171,15 @@ export function valutaContenuto({ titolo = '', descrizione = '', tag = [], testo
 export function riassuntoSegnalazioni(segnalazioni = []) {
   const gruppi = new Map()
   for (const s of segnalazioni) {
-    const chiave = s.target_id
+    // Il tipo fa parte della chiave: un profilo e un progetto possono avere
+    // lo stesso id numerico nei dati demo, e all'admin serve il tipo a vista.
+    const chiave = `${s.target_tipo ?? 'progetto'}:${s.target_id}`
     if (!gruppi.has(chiave)) gruppi.set(chiave, [])
     gruppi.get(chiave).push(s)
   }
 
-  const gruppiConRiassunto = [...gruppi.entries()].map(([targetId, righe]) => {
+  const gruppiConRiassunto = [...gruppi.entries()].map(([chiaveGruppo, righe]) => {
+    const [targetTipo = 'progetto', targetId] = chiaveGruppo.split(/:(.*)/s)
     // Parole chiave più frequenti nei motivi, tolte le parole vuote
     const frequenze = new Map()
     for (const riga of righe) {
@@ -199,7 +202,12 @@ export function riassuntoSegnalazioni(segnalazioni = []) {
         : `${numero} segnalazioni sullo stesso contenuto${chiave.length ? ` — parole chiave: ${chiave.join(', ')}` : ''}`
 
     return {
+      target_tipo: targetTipo,
       target_id: targetId,
+      // Campi extra che il server può allegare (etichetta leggibile e link)
+      target_etichetta: righe[0]?.target_etichetta ?? null,
+      target_slug: righe[0]?.target_slug ?? null,
+      target_username: righe[0]?.target_username ?? null,
       numero,
       aperte,
       gravita,

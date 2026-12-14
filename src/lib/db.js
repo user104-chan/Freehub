@@ -13,6 +13,7 @@
 
 import { punteggioTendenza, punteggioConsiglio } from '@/lib/trending'
 import { valutaContenuto } from '@/lib/moderazione'
+import { EMAIL_CONTATTO } from '@/lib/contatto'
 import { supabase, modalitaDati as MODALITA } from '@/lib/supabase'
 
 export const modalitaDati = MODALITA
@@ -124,6 +125,29 @@ function messaggioErrore(errore) {
     return 'Elemento già esistente: titolo o username sono già in uso.'
   }
   return testo
+}
+
+/**
+ * Notifica di moderazione all'autore di un contenuto (solo in modalità
+ * Supabase; in modalità API la scrive il server da solo). Passa dalla
+ * funzione SQL «notifica_moderazione» di schema.sql, che verifica che chi
+ * chiama sia moderatore o admin: un utente qualunque non può inventare
+ * notifiche. Se la funzione non è ancora stata creata nel database, l'errore
+ * resta silenzioso: la notifica è un extra, non deve bloccare l'azione.
+ */
+async function notificaModerazioneSupabase({ destinatario, testo, progettoId = null, progettoSlug = null }) {
+  if (!destinatario || !testo) return
+  try {
+    const { error } = await supabase.rpc('notifica_moderazione', {
+      id_destinatario: destinatario,
+      testo_notifica: testo,
+      id_progetto: progettoId,
+      slug_progetto: progettoSlug,
+    })
+    if (error) console.warn('Notifica di moderazione non inviata:', error.message)
+  } catch (e) {
+    console.warn('Notifica di moderazione non inviata:', e?.message)
+  }
 }
 
 // Filtri e ordinamento condivisi (usati sia in demo sia con Supabase)
@@ -317,6 +341,10 @@ export async function aggiornaProfilo(id, campi) {
  */
 export async function pubblicaProgetto(dati, idUtente) {
   if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  // La conferma dei diritti è obbligatoria anche qui: è l'ultimo filtro lato client
+  if (!dati.diritti_confermati) {
+    throw new Error('Conferma di avere i diritti per pubblicare questo contenuto.')
+  }
   if (MONGODB) return richiestaMongo('/projects', { method: 'POST', body: dati })
 
   // Slug unico: dal titolo; se occupato si aggiunge -2, -3, …
@@ -381,7 +409,8 @@ export async function elencoModerazione() {
   return (data ?? []).map(elaboraProgetto)
 }
 
-/** Approva o nasconde un progetto (solo moderatori: lo protegge un trigger). */
+/** Approva o nasconde un progetto (solo moderatori: lo protegge un trigger).
+ * L'autore riceve una notifica leggibile della decisione (senza punteggi AI). */
 export async function cambiaStatoProgetto(id, stato) {
   if (DEMO) return
   if (MONGODB) {
@@ -391,8 +420,25 @@ export async function cambiaStatoProgetto(id, stato) {
     })
     return
   }
+  // Mi servono autore, titolo e slug per la notifica: prima leggo, poi cambio
+  const { data: progetto } = await supabase
+    .from('projects')
+    .select('autore_id, titolo, slug, motivo_ai')
+    .eq('id', id)
+    .maybeSingle()
   const { error } = await supabase.from('projects').update({ stato }).eq('id', id)
   if (error) throw new Error(messaggioErrore(error))
+  if (progetto) {
+    await notificaModerazioneSupabase({
+      destinatario: progetto.autore_id,
+      testo:
+        stato === 'approvato'
+          ? `Il tuo progetto «${progetto.titolo}» è stato approvato ed è ora online.`
+          : `Il tuo progetto «${progetto.titolo}» è stato nascosto dalla moderazione.${progetto.motivo_ai ? ` Motivo: ${progetto.motivo_ai}.` : ''} Se pensi che sia un errore, scrivi a ${EMAIL_CONTATTO}.`,
+      progettoId: id,
+      progettoSlug: progetto.slug,
+    })
+  }
 }
 
 /**
@@ -426,14 +472,22 @@ export async function inviaMessaggioStaff(testo) {
   return richiestaMongo('/staff/chat', { method: 'POST', body: { testo } })
 }
 
-/** Elimina un progetto e i suoi file dall'archivio. */
-export async function eliminaProgetto(progetto) {
+/** Elimina un progetto e i suoi file dall'archivio. «idChiElimina» è
+ * facoltativo: quando a cancellare non è l'autore (cioè lo staff), l'autore
+ * riceve una notifica. In modalità API la notifica la scrive il server. */
+export async function eliminaProgetto(progetto, idChiElimina = null) {
   if (DEMO) return
   if (MONGODB) {
     await richiestaMongo(`/projects/${encodeURIComponent(progetto.id)}`, { method: 'DELETE' })
   } else {
     const { error } = await supabase.from('projects').delete().eq('id', progetto.id)
     if (error) throw new Error(messaggioErrore(error))
+    if (idChiElimina && progetto.autore_id && idChiElimina !== progetto.autore_id) {
+      await notificaModerazioneSupabase({
+        destinatario: progetto.autore_id,
+        testo: `Il tuo progetto «${progetto.titolo}» è stato rimosso dalla moderazione. Se pensi che sia un errore, scrivi a ${EMAIL_CONTATTO}.`,
+      })
+    }
   }
   // Il database è già pulito: i file si possono rimuovere anche dopo.
   // Con i progetti nuovi c'è un file per sistema: si tolgono tutti.
@@ -453,16 +507,17 @@ export async function eliminaProgetto(progetto) {
   }
 }
 
-/** Pulsante «Segnala»: registra una segnalazione (la gestione: Fase 5). */
-export async function inviaSegnalazione({ target_id, motivo, idUtente }) {
+/** Pulsante «Segnala»: registra una segnalazione di un progetto, di un
+ * commento o di un profilo. La gestione è nel pannello staff. */
+export async function inviaSegnalazione({ target_tipo = 'progetto', target_id, motivo, idUtente }) {
   if (DEMO) return
   if (MONGODB) {
-    await richiestaMongo('/reports', { method: 'POST', body: { target_id, motivo } })
+    await richiestaMongo('/reports', { method: 'POST', body: { target_tipo, target_id, motivo } })
     return
   }
   const { error } = await supabase
     .from('reports')
-    .insert({ target_tipo: 'progetto', target_id, motivo, user_id: idUtente })
+    .insert({ target_tipo, target_id, motivo, user_id: idUtente })
   if (error) throw new Error(messaggioErrore(error))
 }
 
@@ -730,7 +785,10 @@ export async function pubblicaCommento({ progettoId, testo, parentId = null, vot
 }
 
 /** Elimina un commento (il proprio; i moderatori possono eliminare qualunque). */
-export async function eliminaCommento(id) {
+/** Elimina un commento. «commento» e «idChiElimina» sono facoltativi: quando
+ * a cancellare non è l'autore (cioè lo staff), l'autore riceve una notifica.
+ * In modalità API la notifica la scrive il server da solo. */
+export async function eliminaCommento(id, commento = null, idChiElimina = null) {
   if (DEMO) return
   if (MONGODB) {
     await richiestaMongo(`/comments/${encodeURIComponent(id)}`, { method: 'DELETE' })
@@ -738,6 +796,13 @@ export async function eliminaCommento(id) {
   }
   const { error } = await supabase.from('comments').delete().eq('id', id)
   if (error) throw new Error(messaggioErrore(error))
+  if (commento?.user_id && idChiElimina && commento.user_id !== idChiElimina) {
+    await notificaModerazioneSupabase({
+      destinatario: commento.user_id,
+      testo: `Il tuo commento è stato rimosso dalla moderazione. Se pensi che sia un errore, scrivi a ${EMAIL_CONTATTO}.`,
+      progettoId: commento.project_id ?? null,
+    })
+  }
 }
 
 /** Segue o smette di seguire un creatore. Restituisce il NUOVO stato. */

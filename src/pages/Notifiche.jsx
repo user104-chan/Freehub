@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, Heart, MessageCircle, UserRoundPlus, AtSign } from 'lucide-react'
+import { Bell, Heart, MessageCircle, ShieldAlert, UserRoundPlus, AtSign } from 'lucide-react'
 import * as db from '@/lib/db'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { Bottone } from '@/components/ui/bottone'
@@ -16,6 +16,7 @@ const ICONE = {
   risposta: { Icona: MessageCircle, classe: 'text-primary' },
   segui: { Icona: UserRoundPlus, classe: 'text-green-500' },
   menzione: { Icona: AtSign, classe: 'text-blue-500' },
+  moderazione: { Icona: ShieldAlert, classe: 'text-amber-500' },
 }
 
 // Le tue notifiche: like, commenti, risposte e nuovi seguaci (/notifiche)

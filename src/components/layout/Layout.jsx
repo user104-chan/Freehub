@@ -9,6 +9,7 @@ import Avatar from '@/components/Avatar'
 import { useAuth } from '@/context/AuthContext'
 import * as db from '@/lib/db'
 import { TAG_SITO, etichettaTag } from '@/data/tagSito'
+import { EMAIL_CONTATTO } from '@/lib/contatto'
 import { useTema } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 
@@ -202,6 +203,9 @@ function PièDiPagina({ sidebarAperta }) {
         <Link to="/privacy" className="hover:text-foreground hover:underline">Privacy</Link>
         <Link to="/termini" className="hover:text-foreground hover:underline">Termini di servizio</Link>
         <Link to="/contatti" className="hover:text-foreground hover:underline">Contatti</Link>
+        <a href={`mailto:${EMAIL_CONTATTO}`} className="hover:text-foreground hover:underline">
+          {EMAIL_CONTATTO}
+        </a>
         <p className="ml-auto">© {new Date().getFullYear()} Freehub's creator · Contenuti dei rispettivi autori.</p>
       </div>
     </footer>

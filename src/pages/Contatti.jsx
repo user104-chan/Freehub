@@ -1,14 +1,13 @@
 import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
 import { usaTitoloPagina } from '@/lib/hooks'
+import { EMAIL_CONTATTO } from '@/lib/contatto'
 
 /*
  * Punto di contatto del sito: serve come contatto pubblico per utenti,
- * segnalazioni (Digital Services Act) e privacy. Sostituisci l'email
- * segnaposto con quella reale prima di andare online.
+ * segnalazioni (Digital Services Act) e privacy. L'email vive in
+ * src/lib/contatto.js, condivisa con footer e pagine legali.
  */
-
-const EMAIL_CONTATTO = 'FreeHubCreator@protonmail.com'
 
 export default function Contatti() {
   usaTitoloPagina('Contatti · FreeHub')

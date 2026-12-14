@@ -1,4 +1,5 @@
 import { usaTitoloPagina } from '@/lib/hooks'
+import { EMAIL_CONTATTO } from '@/lib/contatto'
 
 /*
  * Termini di servizio: le regole del sito, brevi e leggibili.
@@ -27,7 +28,7 @@ export default function Termini() {
         FreeHub («il sito») permette a chiunque di pubblicare giochi, app e libri digitali e agli
         altri di scoprirli, usarli e commentarli. Iscrivendoti o usando il sito accetti questi
         Termini. Il gestore del sito è <strong className="text-foreground">Freehub's creator</strong>,
-        contattabile a <strong className="text-foreground">FreeHubCreator@protonmail.com</strong>.
+        contattabile a <strong className="text-foreground">{EMAIL_CONTATTO}</strong>.
       </p>
 
       <Sezione titolo="1. Account">
@@ -69,7 +70,7 @@ export default function Termini() {
           Ogni progetto e commento ha il pulsante «Segnala»: chiunque abbia un account può
           segnalare un problema in un click. Le segnalazioni sono valutate dai moderatori
           attraverso il pannello interno; puoi anche scrivere a
-          <strong className="text-foreground"> FreeHubCreator@protonmail.com</strong> (punto di contatto per le
+          <strong className="text-foreground">{EMAIL_CONTATTO}</strong> (punto di contatto per le
           autorità e per le segnalazioni ai sensi del Digital Services Act). Contro le nostre
           decisioni puoi presentare ricorso scrivendo alla stessa email.
         </p>

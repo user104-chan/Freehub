@@ -164,6 +164,7 @@ export default function Pubblica() {
   const [errore, setErrore] = useState(null)
   const [stato, setStato] = useState(null) // passaggio in corso, es. «Carico il file…»
   const [staInviando, setStaInviando] = useState(false)
+  const [dirittiConfermati, setDirittiConfermati] = useState(false) // casella obbligatoria
   const [staTrascinando, setStaTrascinando] = useState(false)
   const inputFile = useRef(null)
   const inputCopertina = useRef(null)
@@ -204,6 +205,9 @@ export default function Pubblica() {
 
     try {
       // 1) Controlli lato client (lato server ci pensano RLS e limiti del database)
+      if (!dirittiConfermati) {
+        throw new Error('Conferma di avere i diritti per pubblicare questo contenuto.')
+      }
       if (titolo.trim().length < 3) throw new Error('Il titolo deve avere almeno 3 caratteri.')
       if (descrizione.trim().length < 30) throw new Error('La descrizione è troppo corta: almeno 30 caratteri.')
       const tagLista = tag
@@ -301,6 +305,7 @@ export default function Pubblica() {
           formati: tipo === 'libro' ? [estensioneLibro] : [],
           piattaforme: tipo === 'libro' ? [] : files.map((r) => r.piattaforma),
           files: tipo === 'libro' ? [] : files,
+          diritti_confermati: true,
           in_evidenza: false,
         },
         utente.id,
@@ -623,6 +628,25 @@ export default function Pubblica() {
             </CardContenuto>
           </Card>
 
+          {/* Conferma dei diritti: obbligatoria per inviare (collegata ai Termini) */}
+          <Card>
+            <CardContenuto className="p-4">
+              <label className="flex items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={dirittiConfermati}
+                  onChange={(e) => setDirittiConfermati(e.target.checked)}
+                  className="mt-0.5 size-4 accent-primary"
+                  required
+                />
+                <span>
+                  Confermo di avere i diritti per pubblicare questo contenuto, come previsto
+                  dai <Link to="/termini" className="text-link underline underline-offset-2">Termini di servizio</Link>.
+                </span>
+              </label>
+            </CardContenuto>
+          </Card>
+
           {/* Errore, stato, invio */}
           {errore && (
             <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
@@ -635,7 +659,7 @@ export default function Pubblica() {
             </p>
           )}
           <div className="flex items-center gap-3">
-            <Bottone tipo="submit" dimensione="lg" disabled={staInviando}>
+            <Bottone tipo="submit" dimensione="lg" disabled={staInviando || !dirittiConfermati}>
               <Send /> {staInviando ? 'Pubblico…' : 'Pubblica'}
             </Bottone>
             <p className="text-xs text-muted-foreground">

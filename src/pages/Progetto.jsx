@@ -89,16 +89,27 @@ function SelettoreStelle({ valore, onChange }) {
 
 // Un commento (o una recensione, per i libri) con eventuali risposte.
 // Le azioni (rispondi / elimina) arrivano dalla pagina, che ha i dati dell'account.
-function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, moduloRisposta, suElimina, likeMio, contaLike, suToggleLike }) {
+function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, moduloRisposta, suElimina, suSegnala, likeMio, contaLike, suToggleLike }) {
   const puòEliminare = Boolean(
     utente && (commento.autore?.id === utente.id || èModeratore),
   )
 
-  // I pulsanti piccoli «Rispondi / Elimina / Mi piace», mostrati solo se servono
+  // I pulsanti piccoli «Rispondi / Elimina / Mi piace / Segnala», mostrati solo se servono
   const Azioni = () => {
-    if (!suRispondi && !puòEliminare && !suToggleLike) return null
+    if (!suRispondi && !puòEliminare && !suToggleLike && !suSegnala) return null
+    const possoSegnalare = Boolean(suSegnala && commento.autore?.id !== utente?.id)
     return (
       <span className="ml-auto flex items-center gap-1">
+        {possoSegnalare && (
+          <button
+            type="button"
+            onClick={() => suSegnala('commento', commento.id)}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label="Segnala questo commento"
+          >
+            <Flag className="size-3.5" aria-hidden="true" /> Segnala
+          </button>
+        )}
         {suToggleLike && (
           <button
             type="button"
@@ -192,6 +203,16 @@ function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, 
                         aria-label="Elimina questa risposta"
                       >
                         <Trash2 className="size-3" aria-hidden="true" /> Elimina
+                      </button>
+                    )}
+                    {suSegnala && risposta.autore?.id !== utente?.id && !siEliminaRisposta && (
+                      <button
+                        type="button"
+                        onClick={() => suSegnala('commento', risposta.id)}
+                        className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                        aria-label="Segnala questa risposta"
+                      >
+                        <Flag className="size-3" aria-hidden="true" /> Segnala
                       </button>
                     )}
                   </div>
@@ -362,6 +383,7 @@ function PaginaProgetto({ progetto }) {
   const [avviso, setAvviso] = useState(null)
   const [stoScaricando, setStoScaricando] = useState(false)
   const [segnalaAperto, setSegnalaAperto] = useState(false)
+  const [targetSegnalazione, setTargetSegnalazione] = useState({ tipo: 'progetto', id: null }) // progetto | commento
   const [motivoSegnalazione, setMotivoSegnalazione] = useState('')
   const [stoSegnalando, setStoSegnalando] = useState(false)
   const [progettiCorrelati, setProgettiCorrelati] = useState([])
@@ -661,13 +683,33 @@ function PaginaProgetto({ progetto }) {
     }
   }
 
+  // Apre il modulo di segnalazione per un progetto o per un commento.
+  // Richiede l'account, come per il progetto (il bottone resta visibile anche
+  // senza: al click si spiega che serve accedere).
+  function apriSegnalazione(tipo, id) {
+    if (modalitaDati === 'demo') {
+      setAvviso(
+        'Grazie per la segnalazione (demo): con Supabase configurato viene registrata nel database.',
+      )
+      return
+    }
+    if (!utente) {
+      setAvviso('Per segnalare serve un account: accedi dal menu in alto.')
+      return
+    }
+    setTargetSegnalazione({ tipo, id })
+    setMotivoSegnalazione('')
+    setSegnalaAperto(true)
+  }
+
   // Invia la segnalazione al database (la gestione con l'AI: Fase 5)
   async function inviaSegnalazione(evento) {
     evento.preventDefault()
     try {
       setStoSegnalando(true)
       await db.inviaSegnalazione({
-        target_id: progetto.id,
+        target_tipo: targetSegnalazione.tipo,
+        target_id: targetSegnalazione.id,
         motivo: motivoSegnalazione.trim() || 'Segnalazione senza motivo indicato',
         idUtente: utente.id,
       })
@@ -1050,6 +1092,7 @@ function PaginaProgetto({ progetto }) {
                     }
                     rispostaAperta={rispostaA === commento.id}
                     suElimina={cancellaCommento}
+                    suSegnala={apriSegnalazione}
                     moduloRisposta={
                       <form
                         onSubmit={(e) => inviaCommento(e, commento.id)}
@@ -1156,35 +1199,30 @@ function PaginaProgetto({ progetto }) {
             variante="fantasma"
             dimensione="sm"
             className="text-muted-foreground"
-            onClick={() => {
-              if (modalitaDati === 'demo') {
-                setAvviso(
-                  'Grazie per la segnalazione (demo): con Supabase configurato viene registrata nel database.',
-                )
-              } else if (!utente) {
-                setAvviso('Per segnalare serve un account: accedi dal menu in alto.')
-              } else {
-                setSegnalaAperto(true)
-              }
-            }}
+            onClick={() => apriSegnalazione('progetto', progetto.id)}
           >
             <Flag /> Segnala
           </Bottone>
         </aside>
       </div>
 
-      {/* Modulo di segnalazione (richiede l'account) */}
-      {segnalaAperto && (
+      {/* Modulo di segnalazione (richiede l'account): vale per il progetto
+          o per un singolo commento, secondo da dove è stato aperto */}
+      {segnalaAperto && targetSegnalazione.id && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Segnala il progetto"
+          aria-label={targetSegnalazione.tipo === 'commento' ? 'Segnala il commento' : 'Segnala il progetto'}
           onClick={() => setSegnalaAperto(false)}
         >
           <Card className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
             <CardIntestazione>
-              <CardTitolo className="text-base">Segnala «{progetto.titolo}»</CardTitolo>
+              <CardTitolo className="text-base">
+                {targetSegnalazione.tipo === 'commento'
+                  ? 'Segnala questo commento'
+                  : `Segnala «${progetto.titolo}»`}
+              </CardTitolo>
             </CardIntestazione>
             <CardContenuto>
               <form onSubmit={inviaSegnalazione} className="space-y-3">
