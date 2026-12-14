@@ -452,9 +452,13 @@ create policy "Cancellazione della propria libreria" on public.reading
 -- avviene attivando la funzione r2-sign, senza cambiare le tabelle.
 -- Ogni utente può scrivere SOLO nella propria cartella: utenti/<suo-id>/…
 -- ─────────────────────────────────────────────────────────────────────
-insert into storage.buckets (id, name, public)
-values ('freehub', 'freehub', true)
-on conflict (id) do nothing;
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('freehub', 'freehub', true, 104857600)   -- 100 MB per file, come LIMITI.dimensioneMassimaFile
+on conflict (id) do update set file_size_limit = excluded.file_size_limit;
+-- Nota: i tipi MIME si possono restringere nel pannello Supabase (Storage →
+-- bucket freehub → Allowed MIME types) o con «allowed_mime_types»: la lista
+-- condivisa vive in src/lib/limiti.js (MIME_BUCKETS). Volutamente aperta di
+-- default: i browser non sempre dichiarano bene i MIME dei file di gioco.
 
 drop policy if exists "File leggibili da tutti" on storage.objects;
 create policy "File leggibili da tutti" on storage.objects

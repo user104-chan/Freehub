@@ -356,10 +356,12 @@ export async function pubblicaProgetto(dati, idUtente) {
     slug = `${base}-${n}`
   }
 
-  // Moderatore AI (Fase 5): il primo giudizio arriva dalle regole condivise
-  // con l'API. Basso → online subito; medio → in attesa; alto → nascosto.
+  // Moderatore AI (Fase 5): solo un primo giudizio informativo per l'utente.
+  // L'inserimento è SEMPRE «in_attesa» (decisione pre-lancio): le regole RLS
+  // di schema.sql lo impongono e nessun client può auto-approvarsi. In
+  // modalità API è il server, dopo il controllo AI, ad approvare i progetti
+  // a rischio basso; con Supabase diretto approva un moderatore dall'area staff.
   const giudizio = valutaContenuto({ titolo: dati.titolo, descrizione: dati.descrizione, tag: dati.tag })
-  const statoAi = { basso: 'approvato', medio: 'in_attesa', alto: 'nascosto' }[giudizio.rischio]
 
   const { data, error } = await supabase
     .from('projects')
@@ -367,7 +369,7 @@ export async function pubblicaProgetto(dati, idUtente) {
       ...dati,
       autore_id: idUtente,
       slug,
-      stato: statoAi,
+      stato: 'in_attesa',
       punteggio_ai: giudizio.punteggio,
       motivo_ai: giudizio.motivi.join('; ') || null,
     })

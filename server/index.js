@@ -1,10 +1,14 @@
 import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 import express from 'express'
+import helmet from 'helmet'
+import cors from 'cors'
+import { rateLimit } from 'express-rate-limit'
 import { apriPocketBase } from './pb-mongo.mjs'
 import { createClient } from '@supabase/supabase-js'
 import { valutaContenuto } from '../src/lib/moderazione.js'
 import { EMAIL_CONTATTO } from '../src/lib/contatto.js'
+import { LIMITI, ESTENSIONI_PIATTAFORMA, ESTENSIONI_IMMAGINI, estensioneDi } from '../src/lib/limiti.js'
 import { scansionaBuffer } from './clamav.js'
 
 const app = express()
@@ -22,6 +26,73 @@ const chiaveAnonSupabase = process.env.VITE_SUPABASE_ANON_KEY
 const supabasePubblico = urlSupabase && chiaveAnonSupabase ? createClient(urlSupabase, chiaveAnonSupabase, {
   auth: { autoRefreshToken: false, persistSession: false },
 }) : null
+
+const IN_PRODUZIONE = process.env.NODE_ENV === 'production'
+
+/* ── Sicurezza di base (B3-B5) ─────────────────────────────────────────
+   - CORS: solo gli origin in ALLOWED_ORIGINS (es. il dominio su Cloudflare
+     Pages) possono chiamare l'API. In sviluppo si lascia passare tutto.
+   - helmet: intestazioni di sicurezza (X-Content-Type-Options, HSTS…).
+     «crossOriginResourcePolicy: 'cross-origin'» serve per le immagini:
+     il bucket è su un altro dominio e le copertine devono potersi caricare.
+   - HTTPS: in produzione chi arriva in HTTP viene portato su HTTPS
+     (rispettando gli header del proxy: x-forwarded-proto). */
+const ORIGINI_AMMESSE = (process.env.ALLOWED_ORIGINS ?? '')
+  .split(',').map((o) => o.trim()).filter(Boolean)
+
+app.set('trust proxy', 1)
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!IN_PRODUZIONE || !origin || ORIGINI_AMMESSE.includes(origin)) return callback(null, true)
+      return callback(new Error('Origine non ammessa dalla configurazione CORS.'))
+    },
+  }),
+)
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        // I giochi e le app web girano in iframe sandbox dal sito stesso
+        frameSrc: ["'self'", 'https:'],
+        connectSrc: ["'self'", 'https:', 'wss:'],
+      },
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginEmbedderPolicy: false,
+  }),
+)
+
+app.use((req, res, next) => {
+  if (IN_PRODUZIONE && req.protocol === 'http' && req.hostname !== 'localhost') {
+    return res.redirect(301, `https://${req.get('host')}${req.originalUrl}`)
+  }
+  return next()
+})
+
+/* ── Limiti di frequenza (B2): anti-spam e anti-abuso ────────────────────
+   In memoria, vale per questo processo: con più istanze serve un archivio
+   condiviso (Redis) — vedi DEPLOY_CHECKLIST.md. I valori si regolano in .env. */
+const alMinuto = (massimo) => rateLimit({
+  windowMs: 60_000,
+  limit: Number(process.env.RATE_LIMIT_AL_MINUTO ?? massimo),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Troppe richieste: riprova tra un minuto.' },
+})
+
+const limiteCommenti = alMinuto(10)
+const limiteLike = alMinuto(60)
+const limiteSegnalazioni = alMinuto(5)
+const limiteDownload = alMinuto(60)
+// Registrazione e login: qui non passano (le fa Supabase Auth da un altro
+// dominio), ma proteggiamo gli endpoint applicativi sensati. Per limitare
+// Supabase Auth si configura l'anti-abuso del progetto Supabase (checklist).
+const limiteAzione = alMinuto(30)
 
 app.use(express.json({ limit: '1mb' }))
 
@@ -326,7 +397,7 @@ app.get('/api/authors/:username', endpoint(async (req, res) => {
   res.json({ persona: profilo, progetti: (await conAutori(progetti.map(proiezione))) })
 }))
 
-app.post('/api/projects', routeProtetta(async (req, res) => {
+app.post('/api/projects', limiteAzione, routeProtetta(async (req, res) => {
   const corpo = req.body ?? {}
   const titolo = typeof corpo.titolo === 'string' ? corpo.titolo.trim() : ''
   if (!titolo || titolo.length > 120 || !['gioco', 'app', 'libro'].includes(corpo.tipo)) {
@@ -347,6 +418,9 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
     descrizione: corpo.descrizione,
     tag: corpo.tag,
   })
+  // Decisione pre-lancio (B9): il client inserisce sempre «in_attesa»; è il
+  // server, qui, ad approvare i progetti a rischio basso dopo il controllo
+  // AI. In questo modo nessun client può auto-approvarsi.
   const statoAi = { basso: 'approvato', medio: 'in_attesa', alto: 'nascosto' }[giudizio.rischio]
 
   // File per piattaforma (giochi e app): [{ piattaforma, file_path, file_nome, file_dimensione }].
@@ -360,13 +434,89 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
         typeof f.file_path === 'string' && f.file_path.length <= 500 &&
         typeof f.file_nome === 'string' && f.file_nome.length <= 200,
     )
-    .slice(0, 6)
+    .slice(0, LIMITI.massimoFilePerProgetto)
     .map((f) => ({
       piattaforma: f.piattaforma,
       file_path: f.file_path,
       file_nome: f.file_nome,
       file_dimensione: Number.isFinite(Number(f.file_dimensione)) ? Number(f.file_dimensione) : 0,
     }))
+
+  // ── (B1) Validazione dei file lato server ──
+  // Il client già controlla in Pubblica.jsx; il server ricontrolla, perché
+  // il client non conta. I percorsi devono stare nella cartella dell'autore
+  // nell'archivio (utenti/<suo-id>/…) e avere un'estensione ammessa.
+  const percorsoValido = (percorso) =>
+    typeof percorso === 'string' && percorso.length <= 500 &&
+    percorso.startsWith(`utenti/${req.account.id}/`)
+
+  const èLibro = corpo.tipo === 'libro'
+  if (èLibro) {
+    // Libro: un file unico EPUB, PDF o TXT nella cartella dell'autore
+    const estensioneLibro = estensioneDi(corpo.file_nome)
+    if (
+      !percorsoValido(corpo.file_path) ||
+      !ESTENSIONI_PIATTAFORMA.libro.includes(estensioneLibro)
+    ) {
+      throw erroreHttp(400, 'Il file del libro non è valido: sono ammessi EPUB, PDF o TXT.')
+    }
+    if ((Number(corpo.file_dimensione) || 0) > LIMITI.dimensioneMassimaFile) {
+      throw erroreHttp(400, 'Il file del libro supera il limite di 100 MB.')
+    }
+  } else {
+    // Giochi e app: ogni file deve avere l'estensione prevista per il suo sistema
+    for (const f of files) {
+      if (!ESTENSIONI_PIATTAFORMA[f.piattaforma]?.includes(estensioneDi(f.file_nome))) {
+        throw erroreHttp(
+          400,
+          `Il file «${f.file_nome}» non è ammesso per ${f.piattaforma}: estensioni ammesse ${ESTENSIONI_PIATTAFORMA[f.piattaforma].join(', ')}.`,
+        )
+      }
+      if ((f.file_dimensione ?? 0) > LIMITI.dimensioneMassimaFile) {
+        throw erroreHttp(400, `Il file «${f.file_nome}» supera il limite di 100 MB.`)
+      }
+      if (!percorsoValido(f.file_path)) {
+        throw erroreHttp(400, `Percorso del file «${f.file_nome}» non valido.`)
+      }
+    }
+  }
+
+  // Copertina e screenshot: solo immagini, nella cartella dell'autore, al massimo 6
+  if (corpo.cover_path != null) {
+    if (!percorsoValido(corpo.cover_path) || !ESTENSIONI_IMMAGINI.includes(estensioneDi(corpo.cover_path))) {
+      throw erroreHttp(400, 'La copertina deve essere un immagine (WebP, JPG, PNG o GIF).')
+    }
+  }
+  if (corpo.immagini != null) {
+    if (!Array.isArray(corpo.immagini) || corpo.immagini.length > LIMITI.massimoImmagini) {
+      throw erroreHttp(400, `Al massimo ${LIMITI.massimoImmagini} screenshot per progetto.`)
+    }
+    for (const immagine of corpo.immagini) {
+      if (!percorsoValido(immagine) || !ESTENSIONI_IMMAGINI.includes(estensioneDi(immagine))) {
+        throw erroreHttp(400, 'Le immagini devono essere WebP, JPG, PNG o GIF.')
+      }
+    }
+  }
+
+  // Quota per utente (solo in modalità API): la somma dei file già pubblicati
+  // più i nuovi non deve superare il tetto condiviso in src/lib/limiti.js.
+  function dimensioneProgetto(p) {
+    if (Array.isArray(p.files) && p.files.length > 0) {
+      return p.files.reduce((t, f) => t + (Number(f.file_dimensione) || 0), 0)
+    }
+    return Number(p.file_dimensione) || 0
+  }
+  const precedenti = await db.collection('projects')
+    .find({ autore_id: req.account.id })
+    .toArray()
+  const giàUsato = precedenti.reduce((t, p) => t + dimensioneProgetto(p), 0)
+  const nuovoTotale = giàUsato +
+    (èLibro
+      ? Number(corpo.file_dimensione) || 0
+      : files.reduce((t, f) => t + (f.file_dimensione ?? 0), 0))
+  if (nuovoTotale > LIMITI.quotaPerUtente) {
+    throw erroreHttp(400, 'Hai raggiunto la tua quota di spazio (500 MB): elimina un progetto per liberare spazio.')
+  }
 
   const progetto = {
     id: randomUUID(),
@@ -391,6 +541,15 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
     motivo_ai: giudizio.motivi.join('; ') || null,
     creato_il: new Date(),
     aggiornato_il: new Date(),
+  }
+  // Per i giochi e le app, il file «principale» (per la scansione e per i
+  // vecchi progetti con un file unico) è derivato dai file già validati:
+  // il valore inviato dal client non viene usato.
+  if (!èLibro && files.length > 0) {
+    const principale = files.find((f) => f.piattaforma !== 'web') ?? files[0]
+    progetto.file_path = principale.file_path
+    progetto.file_nome = principale.file_nome
+    progetto.file_dimensione = principale.file_dimensione
   }
   await db.collection('projects').insertOne(progetto)
 
@@ -703,7 +862,9 @@ app.delete('/api/account', routeProtetta(async (req, res) => {
     })
   }
 
-  // 5) Credenziali di accesso: solo con la chiave service role (opzionale)
+  // 5) Credenziali di accesso: solo con la chiave service role (opzionale).
+  // In produzione, senza quella chiave l'account di accesso Supabase resterebbe
+  // vivo (senza dati): lo segnaliamo bene in console, per non scoprirsene dopo.
   let utenteAuthEliminato = false
   const chiaveService = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (urlSupabase && chiaveService) {
@@ -713,6 +874,11 @@ app.delete('/api/account', routeProtetta(async (req, res) => {
     const { error } = await admin.auth.admin.deleteUser(idUtente)
     utenteAuthEliminato = !error
     if (error) console.error('Utente Supabase non rimosso:', error.message)
+  } else if (IN_PRODUZIONE) {
+    console.warn(
+      '[ATTENZIONE] Cancellazione account: SUPABASE_SERVICE_ROLE_KEY non impostata. ' +
+      "L'utente di accesso Supabase NON è stato rimosso dal progetto Auth.",
+    )
   }
 
   res.json({ ok: true, profiloEliminato, utenteAuthEliminato })
@@ -801,7 +967,7 @@ app.delete('/api/projects/:id', routeProtetta(async (req, res) => {
 // Si può segnalare un progetto, un commento o un profilo: nient'altro.
 const TIPI_SEGNALABILI = ['progetto', 'commento', 'utente']
 
-app.post('/api/reports', routeProtetta(async (req, res) => {
+app.post('/api/reports', limiteSegnalazioni, routeProtetta(async (req, res) => {
   const { target_tipo = 'progetto', target_id, motivo } = req.body ?? {}
   if (
     !TIPI_SEGNALABILI.includes(target_tipo) ||
@@ -947,7 +1113,9 @@ app.patch('/api/moderation/reports/:id/resolve', routeModeratore(async (req, res
 }))
 
 // ── Collezioni pubbliche ──
-app.get('/api/collezioni', endpoint(async (_req, res) => {
+// Contatore dei download (POST /api/projects/:id/download): il client lo
+// chiama quando scarica un file. Con il limite di frequenza anti-abuso.
+app.post('/api/projects/:id/download', limiteDownload, endpoint(async (req, res) => {
   if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
   const risultato = await database().collection('projects').updateOne(
     { id: req.params.id, stato: 'approvato' },
@@ -1037,7 +1205,7 @@ function testoModerazione(azione, cosa, titoloProgetto, motivo) {
 const ultimoCommentoPerUtente = new Map()
 
 // Mette o toglie il «mi piace». Restituisce il nuovo stato e il contatore.
-app.post('/api/projects/:id/like', routeProtetta(async (req, res) => {
+app.post('/api/projects/:id/like', limiteLike, routeProtetta(async (req, res) => {
   if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
   const db = database()
   const chiave = { user_id: req.account.id, project_id: req.params.id }
@@ -1077,7 +1245,7 @@ app.get('/api/projects/:id/like', routeProtetta(async (req, res) => {
 }))
 
 // Like su un commento
-app.post('/api/comments/:id/like', routeProtetta(async (req, res) => {
+app.post('/api/comments/:id/like', limiteLike, routeProtetta(async (req, res) => {
   if (!idValido(req.params.id)) throw erroreHttp(400, 'Commento non valido.')
   const db = database()
   const commento = await db.collection('comments').findOne({ id: req.params.id })
@@ -1145,7 +1313,7 @@ app.get('/api/likes/miei', routeProtetta(async (req, res) => {
 
 // Pubblica un commento (o una risposta, se c'è parent_id).
 // Per i libri «voto» (1–5) trasforma il commento in una recensione.
-app.post('/api/projects/:id/comments', routeProtetta(async (req, res) => {
+app.post('/api/projects/:id/comments', limiteCommenti, routeProtetta(async (req, res) => {
   if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
   const testo = typeof req.body?.testo === 'string' ? req.body.testo.trim() : ''
   const parent_id = req.body?.parent_id ?? null
