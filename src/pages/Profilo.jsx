@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CalendarDays, Settings, UserRoundPlus } from 'lucide-react'
 import * as db from '@/lib/db'
+import * as storage from '@/lib/storage'
 import Avatar from '@/components/Avatar'
 import CardProgetto from '@/components/CardProgetto'
 import { GrigliaCaricamento } from '@/components/Caricamento'
@@ -96,14 +97,54 @@ export default function Profilo() {
 
   const { persona, progetti } = dati
   const èIlTuoProfilo = utente?.id === persona.id || profilo?.username === persona.username
+  const coverUrl = persona.cover_url ? storage.urlPubblico(persona.cover_url) : null
 
   return (
     <div className="space-y-8">
-      {/* Testata del profilo */}
-      <section className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-        <Avatar persona={persona} className="size-16 text-lg" />
-        <div className="min-w-0 flex-1">
+      {/* Testata del profilo con immagine di copertina e avatar */}
+      <section className="relative w-full">
+        {coverUrl ? (
+          <div className="relative aspect-[16/6] rounded-3xl overflow-hidden bg-muted">
+            <img src={coverUrl} alt="" className="size-full object-cover" />
+            <div className="absolute inset-0 bg-black/30" />
+          </div>
+        ) : (
+          <div className="aspect-[16/6] rounded-3xl bg-gradient-to-br from-emerald-900/30 to-violet-900/30 flex items-center justify-center text-center">
+            <div>
+              <h2 className="text-xl font-semibold text-white">@{persona.username}</h2>
+              <p className="text-sm text-white/70 mt-1">Nessuna immagine di copertina</p>
+            </div>
+          </div>
+        )}
+        <div className="mt-6 sm:mt-0 sm:absolute sm:-bottom-10 sm:left-6 sm:z-10">
+          <Avatar persona={persona} className="size-20 ring-4 ring-background sm:size-24" />
+        </div>
+        <div className="mt-10 sm:mt-24 sm:ml-28 sm:z-10">
           <h1 className="text-2xl font-bold leading-tight">{persona.nome}</h1>
+          {/* Distintivo del ruolo, quando non è il semplice «utente» */}
+          {persona.ruolo && persona.ruolo !== 'utente' && (
+            <span
+              className={
+                'ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-xs text-white align-middle ' +
+                (persona.ruolo === 'admin'
+                  ? 'bg-red-500'
+                  : persona.ruolo === 'moderatore'
+                    ? 'bg-blue-500'
+                    : 'bg-[#01875F]')
+              }
+            >
+              {persona.ruolo === 'admin'
+                ? 'Admin'
+                : persona.ruolo === 'moderatore'
+                  ? 'Moderatore'
+                  : 'Creatore'}
+            </span>
+          )}
+          {persona.verificato && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-blue-500 px-2 py-0.5 text-xs text-white">
+              <span className="text-[10px]">✓</span> Verificato
+            </span>
+          )}
           <p className="text-sm text-muted-foreground">@{persona.username}</p>
           {persona.bio && <p className="mt-2 max-w-xl text-sm">{persona.bio}</p>}
           <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -112,7 +153,7 @@ export default function Profilo() {
             {progetti.length === 1 ? 'progetto' : 'progetti'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="sm:absolute sm:top-6 sm:right-6 sm:z-10 flex items-center gap-2">
           {èIlTuoProfilo ? (
             <Bottone variante="contorno" dimensione="sm" comeFiglio>
               <Link to="/impostazioni">

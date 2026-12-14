@@ -112,7 +112,7 @@ export default function Home() {
     {elenco.length === 0 ? (
       <div className="rounded-2xl border border-dashed p-8 text-center sm:p-12">
         <h1 className="text-xl font-semibold">{progetti.length === 0 ? 'Nessuna creazione pubblicata' : 'Nessun risultato in questa categoria'}</h1>
-        <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">{progetti.length === 0 ? 'Qui compariranno giochi, app e libri condivisi dai loro autori. Il catalogo non contiene progetti dimostrativi o contenuti generati automaticamente.' : 'Prova un altro filtro o torna a vedere tutte le creazioni pubblicate.'}</p>
+        <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">{progetti.length === 0 ? 'Qui compariranno giochi, app e libri condivisi dai loro autori.' : 'Prova un altro filtro o torna a vedere tutte le creazioni pubblicate.'}</p>
         {progetti.length === 0 ? <Link to={utente ? '/pubblica' : '/accedi'} className="mt-5 inline-flex rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background">{utente ? 'Pubblica un progetto' : 'Accedi per pubblicare'}</Link> : <button type="button" onClick={() => setTipo('tutti')} className="mt-5 inline-flex rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background">Mostra tutte le creazioni</button>}
       </div>
     ) : <>

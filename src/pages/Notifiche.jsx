@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, Heart, MessageCircle, UserRoundPlus } from 'lucide-react'
+import { Bell, Heart, MessageCircle, UserRoundPlus, AtSign } from 'lucide-react'
 import * as db from '@/lib/db'
 import ErroreCaricamento from '@/components/ErroreCaricamento'
 import { Bottone } from '@/components/ui/bottone'
@@ -15,6 +15,7 @@ const ICONE = {
   commento: { Icona: MessageCircle, classe: 'text-primary' },
   risposta: { Icona: MessageCircle, classe: 'text-primary' },
   segui: { Icona: UserRoundPlus, classe: 'text-green-500' },
+  menzione: { Icona: AtSign, classe: 'text-blue-500' },
 }
 
 // Le tue notifiche: like, commenti, risposte e nuovi seguaci (/notifiche)
@@ -77,8 +78,7 @@ export default function Notifiche() {
       <div className="mx-auto max-w-md py-16 text-center">
         <h1 className="text-xl font-bold">Le notifiche servono un account</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Il backend non è configurato. Collega Supabase nel file <code>.env</code> seguendo le
-          istruzioni nel README: like, commenti e «Segui» ricevuti compariranno qui.
+          Il backend non è configurato. Like, commenti e «Segui» ricevuti compariranno qui.
         </p>
         <Bottone comeFiglio variante="contorno" className="mt-6">
           <Link to="/esplora">Vai a Esplora</Link>

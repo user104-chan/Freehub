@@ -15,7 +15,7 @@ function erroreLeggibile(errore) {
   if (testo.includes('Invalid login credentials')) return 'Email o password sbagliate.'
   if (testo.includes('Email not confirmed')) return "Conferma prima l'email: controlla la casella di posta."
   if (testo.includes('already registered')) return 'Questa email è già registrata: prova ad accedere.'
-  if (testo.includes('rate limit', ) || testo.includes('Too many'))
+  if (testo.includes('rate limit') || testo.includes('Too many'))
     return 'Troppi tentativi: riprova tra un minuto.'
   return testo
 }
@@ -84,8 +84,7 @@ export default function Accedi() {
         <Hexagon className="mx-auto size-10 text-muted-foreground" aria-hidden="true" />
         <h1 className="mt-4 text-xl font-bold">Accesso non ancora attivo</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Per registrarti e accedere serve Supabase: aggiungi <code>VITE_SUPABASE_URL</code> e{' '}
-          <code>VITE_SUPABASE_ANON_KEY</code> nel file <code>.env</code> (istruzioni nel README).
+          L'accesso non è attivo: manca la configurazione del backend.
           Il catalogo mostra solo i progetti pubblicati dagli utenti.
         </p>
         <Bottone comeFiglio variante="contorno" className="mt-6">
@@ -208,6 +207,11 @@ export default function Accedi() {
                 <Bottone tipo="submit" className="w-full" disabled={attendo}>
                   {attendo ? 'Un attimo…' : 'Crea account'}
                 </Bottone>
+                <p className="text-center text-xs text-muted-foreground">
+                  Creando l'account accetti i{' '}
+                  <Link to="/termini" className="text-primary hover:underline">Termini di servizio</Link> e
+                  l'<Link to="/privacy" className="text-primary hover:underline">Informativa sulla privacy</Link>.
+                </p>
               </form>
             </CardContenuto>
           </Card>

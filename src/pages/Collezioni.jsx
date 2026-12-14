@@ -11,7 +11,6 @@ export default function Collezioni() {
   return (
     <InArrivo
       titolo="Le collezioni arrivano presto"
-      fase="7"
       testo="Saranno liste di progetti curate dagli utenti, da seguire e condividere."
     />
   )

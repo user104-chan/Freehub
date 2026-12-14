@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { FornitoreAuth } from '@/context/AuthContext'
 import Layout from '@/components/layout/Layout'
+import StaffLayout from '@/components/layout/StaffLayout'
 import Home from '@/pages/Home'
 import Esplora from '@/pages/Esplora'
 import ListaTipo from '@/pages/ListaTipo'
@@ -8,6 +10,7 @@ import Progetto from '@/pages/Progetto'
 import Accedi from '@/pages/Accedi'
 import Pubblica from '@/pages/Pubblica'
 import Admin from '@/pages/Admin'
+import StaffChat from '@/pages/StaffChat'
 import Profilo from '@/pages/Profilo'
 import Impostazioni from '@/pages/Impostazioni'
 import Preferiti from '@/pages/Preferiti'
@@ -18,6 +21,9 @@ import Libreria from '@/pages/Libreria'
 import NonTrovata from '@/pages/NonTrovata'
 import Tag from '@/pages/Tag'
 import Collezioni from '@/pages/Collezioni'
+import Privacy from '@/pages/Privacy'
+import Termini from '@/pages/Termini'
+import Contatti from '@/pages/Contatti'
 
 // Riporta lo scroll in cima quando si cambia pagina
 function TornaInCima() {
@@ -28,9 +34,36 @@ function TornaInCima() {
   return null
 }
 
+// Il pannello staff ha una grafica e una navigazione sue: sta fuori dal
+// guscio pubblico. Comprende moderazione, segnalazioni e chat dello staff.
+function AreaStaff() {
+  return (
+    <StaffLayout>
+      <TornaInCima />
+      <Routes>
+        <Route index element={<Admin />} />
+        <Route path="chat" element={<StaffChat />} />
+        <Route path="*" element={<Navigate to="/staff" replace />} />
+      </Routes>
+    </StaffLayout>
+  )
+}
+
 // Tabella delle rotte. Le pagine non ancora costruite mostrano «InArrivo»,
 // che dice in quale fase arriveranno — così la navigazione non trova mai un 404.
+// FornitoreAuth sta qui in cima: serve sia al sito pubblico sia all'area staff.
 export default function App() {
+  return (
+    <FornitoreAuth>
+      <Routes>
+        <Route path="/staff/*" element={<AreaStaff />} />
+        <Route path="/*" element={<GuscioPubblico />} />
+      </Routes>
+    </FornitoreAuth>
+  )
+}
+
+function GuscioPubblico() {
   return (
     <Layout>
       <TornaInCima />
@@ -52,6 +85,12 @@ export default function App() {
         <Route path="/collezioni/:slug" element={<Collezioni />} />
         <Route path="/collezioni/nuova" element={<Collezioni />} />
 
+        {/* Pagine legali: privacy (GDPR), termini e contatti (punto di
+            contatto DSA). Collegate dal footer. */}
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/termini" element={<Termini />} />
+        <Route path="/contatti" element={<Contatti />} />
+
         {/* Fase 2 — Account e pubblicazione */}
         <Route path="/accedi" element={<Accedi />} />
         <Route path="/pubblica" element={<Pubblica />} />
@@ -71,6 +110,8 @@ export default function App() {
 
         {/* Fasi successive — per ora un biglietto «in arrivo» */}
         <Route path="/libreria" element={<Libreria />} />
+        {/* Il pannello staff vive in /staff: chi arriva qui viene portato lì */}
+        <Route path="/admin" element={<Navigate to="/staff" replace />} />
         <Route path="*" element={<NonTrovata />} />
       </Routes>
     </Layout>

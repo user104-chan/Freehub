@@ -89,16 +89,29 @@ function SelettoreStelle({ valore, onChange }) {
 
 // Un commento (o una recensione, per i libri) con eventuali risposte.
 // Le azioni (rispondi / elimina) arrivano dalla pagina, che ha i dati dell'account.
-function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, moduloRisposta, suElimina }) {
+function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, moduloRisposta, suElimina, likeMio, contaLike, suToggleLike }) {
   const puòEliminare = Boolean(
     utente && (commento.autore?.id === utente.id || èModeratore),
   )
 
-  // I pulsanti piccoli «Rispondi» / «Elimina», mostrati solo se servono
+  // I pulsanti piccoli «Rispondi / Elimina / Mi piace», mostrati solo se servono
   const Azioni = () => {
-    if (!suRispondi && !puòEliminare) return null
+    if (!suRispondi && !puòEliminare && !suToggleLike) return null
     return (
       <span className="ml-auto flex items-center gap-1">
+        {suToggleLike && (
+          <button
+            type="button"
+            onClick={suToggleLike}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition',
+              likeMio ? 'text-rose-500 hover:bg-rose-50/50' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+            )}
+          >
+            <Heart className="size-3.5" aria-hidden="true" />
+            {likeMio ? 'Ti piace' : 'Mi piace'}
+          </button>
+        )}
         {suRispondi && (
           <button
             type="button"
@@ -139,7 +152,15 @@ function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, 
               <Stelle voto={commento.voto} />
             </div>
           )}
-          <p className="mt-1 text-sm text-foreground/90">{commento.testo}</p>
+          <p className="mt-1 text-sm text-foreground/90">
+            {testoConMenzioni(commento.testo)}
+          </p>
+          {contaLike > 0 && (
+            <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
+              <Heart className="size-3.5 fill-rose-500 text-rose-500" aria-hidden="true" />
+              <span>{contaLike}</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -174,7 +195,9 @@ function Commento({ commento, utente, èModeratore, suRispondi, rispostaAperta, 
                       </button>
                     )}
                   </div>
-                  <p className="mt-0.5 text-sm text-foreground/90">{risposta.testo}</p>
+                  <p className="mt-0.5 text-sm text-foreground/90">
+                    {testoConMenzioni(risposta.testo)}
+                  </p>
                 </div>
               </li>
             )
@@ -193,6 +216,26 @@ function RigaDettaglio({ etichetta, valore }) {
       <span className="text-right font-medium">{valore}</span>
     </div>
   )
+}
+
+// Converte @username in link cliccabili verso il profilo
+function testoConMenzioni(testo) {
+  const parti = String(testo ?? '').split(/(@[a-z0-9_-]{3,24})/gi)
+  return parti.map((parte, indice) => {
+    const match = parte.match(/^@([a-z0-9_-]{3,24})$/i)
+    if (match) {
+      return (
+        <Link
+          key={indice}
+          to={`/u/${match[1]}`}
+          className="text-link underline underline-offset-2 hover:italic"
+        >
+          {parte}
+        </Link>
+      )
+    }
+    return <span key={indice}>{parte}</span>
+  })
 }
 
 // ── La pagina vera e propria ─────────────────────────────────────────────
@@ -216,6 +259,28 @@ export default function Progetto() {
       attivo = false
     }
   }, [slug, tentativo])
+
+  // Carica lo stato dei like sui commenti per l'utente corrente
+  useEffect(() => {
+    if (!utente || !commenti.length) return
+    let attivo = true
+    const commentIds = commenti.filter((c) => !c.parent_id).map((c) => c.id)
+    Promise.all(
+      commentIds.map((id) =>
+        db.likeMioCommento(id, utente.id).then((miPiace) => ({ id, miPiace })),
+      ),
+    )
+      .then((risultati) => {
+        if (!attivo) return
+        const map = {}
+        for (const r of risultati) map[r.id] = r.miPiace
+        setLikeCommenti(map)
+      })
+      .catch(() => {})
+    return () => {
+      attivo = false
+    }
+  }, [commenti, utente])
 
   const descrizioneSeo = progetto?.descrizione
     ?.replace(/[#*_`>\[\]()]/g, ' ')
@@ -301,6 +366,7 @@ function PaginaProgetto({ progetto }) {
   const [stoSegnalando, setStoSegnalando] = useState(false)
   const [progettiCorrelati, setProgettiCorrelati] = useState([])
   const [linkCopiato, setLinkCopiato] = useState(false)
+  const [likeCommenti, setLikeCommenti] = useState({}) // comment_id -> {miPiace, conteggio}
   const { utente, èModeratore, modalitaDati } = useAuth()
   const piattaformaUtente = rilevaPiattaforma()
 
@@ -403,6 +469,32 @@ function PaginaProgetto({ progetto }) {
     try {
       const nuovo = await db.cambiaLike(progetto.id, utente.id)
       setMiPiaceDb(nuovo)
+    } catch (e) {
+      setAvviso(e.message)
+    }
+  }
+
+  // Like su un commento
+  async function togglLikeCommento(idCommento) {
+    if (modalitaDati === 'demo') {
+      setLikeCommenti((vecchi) => {
+        const attuale = vecchi[idCommento] ?? { miPiace: false, conteggio: 0 }
+        return { ...vecchi, [idCommento]: { miPiace: !attuale.miPiace, conteggio: attuale.miPiace ? attuale.conteggio - 1 : attuale.conteggio + 1 } }
+      })
+      return
+    }
+    if (!utente) {
+      setAvviso('Per mettere «mi piace» serve un account: accedi dal menu in alto.')
+      return
+    }
+    try {
+      const nuovo = await db.cambiaLikeCommento(idCommento, utente.id)
+      // Ricarica il conteggio like per questo commento
+      const conteggio = await db.contaLikeCommento(idCommento)
+      setLikeCommenti((vecchi) => ({
+        ...vecchi,
+        [idCommento]: { miPiace: nuovo, conteggio },
+      }))
     } catch (e) {
       setAvviso(e.message)
     }
@@ -527,9 +619,7 @@ function PaginaProgetto({ progetto }) {
   // Scarica il file dal bucket (con Supabase) o mostra il messaggio demo
   async function scaricaFile(piattaforma = null) {
     if (modalitaDati === 'demo') {
-      setAvviso(
-        'Demo della Fase 1: il download reale si attiva configurando Supabase (Fase 2, vedi README).',
-      )
+      setAvviso('Il download non è disponibile: il backend non è configurato.')
       return
     }
     // Il file della piattaforma scelta. Per i libri e per i progetti vecchi
@@ -539,7 +629,7 @@ function PaginaProgetto({ progetto }) {
     const nomeFile = riga?.file_nome ?? progetto.file_nome
     // I progetti d'esempio del catalogo non hanno un file: lo diciamo chiaramente
     if (!percorso) {
-      setAvviso('Questo contenuto è un esempio del catalogo: non ha un file da scaricare.')
+      setAvviso('Questo progetto non ha un file da scaricare.')
       return
     }
     try {
@@ -733,6 +823,11 @@ function PaginaProgetto({ progetto }) {
               <Avatar persona={progetto.autore} />
               <span className="text-sm text-muted-foreground hover:text-foreground">
                 di <strong className="font-medium text-foreground">@{progetto.autore?.username}</strong>
+                {progetto.autore?.verificato && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-blue-500 px-2 py-0.5 text-xs text-white ml-1">
+                    <span className="text-[10px]">✓</span> Verificato
+                  </span>
+                )}
               </span>
             </Link>
             {!èAutore && (
@@ -776,9 +871,54 @@ function PaginaProgetto({ progetto }) {
             <Bottone variante="contorno" dimensione="lg" aria-pressed={miPiaceDb} onClick={togglLike} className="rounded-full" aria-label={miPiaceDb ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}>
               <Heart className={cn(miPiaceDb && 'fill-rose-500 text-rose-500')} /> Preferiti
             </Bottone>
-            <Bottone variante="contorno" dimensione="lg" onClick={condividi} className="rounded-full" aria-label="Condividi progetto">
-              {linkCopiato ? <Check /> : <Share2 />} {linkCopiato ? 'Copiato' : 'Condividi'}
-            </Bottone>
+            <div className="flex flex-wrap items-center gap-2">
+              <Bottone
+                variante="contorno"
+                dimensione="lg"
+                onClick={condividi}
+                className="rounded-full"
+                aria-label="Copia link progetto"
+              >
+                {linkCopiato ? <Check /> : <Share2 />}
+                {linkCopiato ? 'Copiato' : 'Link'}
+              </Bottone>
+              <Bottone
+                variante="contorno"
+                dimensione="lg"
+                onClick={() => {
+                  const url = `https://wa.me/?text=${encodeURIComponent(`Scopri «${progetto.titolo}» su FreeHub ${window.location.href}`)}`
+                  window.open(url, '_blank')
+                }}
+                className="rounded-full"
+                aria-label="Condividi su WhatsApp"
+              >
+                <span className="text-xl">📱</span> WhatsApp
+              </Bottone>
+              <Bottone
+                variante="contorno"
+                dimensione="lg"
+                onClick={() => {
+                  const url = `https://t.me/share/url?url=${encodeURIComponent(window.location.href)}&text=${encodeURIComponent(`Scopri «${progetto.titolo}» su FreeHub`)}`
+                  window.open(url, '_blank')
+                }}
+                className="rounded-full"
+                aria-label="Condividi su Telegram"
+              >
+                <span className="text-xl">✈️</span> Telegram
+              </Bottone>
+              <Bottone
+                variante="contorno"
+                dimensione="lg"
+                onClick={() => {
+                  const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(`Scopri «${progetto.titolo}» su FreeHub`)}&url=${encodeURIComponent(window.location.href)}`
+                  window.open(url, '_blank')
+                }}
+                className="rounded-full"
+                aria-label="Condividi su X"
+              >
+                <span className="text-xl">𝕏</span> X
+              </Bottone>
+            </div>
           </div>
         </div>
       </section>
@@ -943,8 +1083,11 @@ function PaginaProgetto({ progetto }) {
                         </div>
                       </form>
                     }
-                  />
-                ))}
+                  likeMio={commento.likeMio ?? false}
+                  contaLike={commento.like_count ?? 0}
+                  suToggleLike={() => togglLikeCommento(commento.id)}
+                />
+              ))}
               </ul>
             )}
           </section>

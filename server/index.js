@@ -90,16 +90,23 @@ async function conAutori(righe) {
   const ids = [...new Set(righe.map((riga) => riga.autore_id ?? riga.user_id).filter(Boolean))]
   if (ids.length === 0) return righe.map((riga) => ({ ...riga, autore: null }))
   if (!supabasePubblico) {
-    throw erroreHttp(503, 'Supabase non configurato: impostare URL e chiave anon in .env.')
+    return righe.map((riga) => ({ ...riga, autore: null }))
   }
 
-  const { data: profili, error } = await supabasePubblico
-    .from('profiles')
-    .select('id, username, nome, bio, avatar_url, creato_il')
-    .in('id', ids)
-  if (error) throw erroreHttp(503, 'Non è stato possibile caricare i profili Supabase.')
+  let profili = []
+  try {
+    const { data, error } = await supabasePubblico
+      .from('profiles')
+      .select('id, username, nome, bio, avatar_url, creato_il')
+      .in('id', ids)
+    if (error) throw error
+    profili = data ?? []
+  } catch (e) {
+    // Supabase non configurato o errore: proseguiamo con autore null
+    console.warn('Impossibile caricare i profili Supabase:', e.message)
+  }
 
-  const perId = new Map((profili ?? []).map((profilo) => [profilo.id, profilo]))
+  const perId = new Map(profili.map((profilo) => [profilo.id, profilo]))
   return righe.map((riga) => ({
     ...riga,
     autore: perId.get(riga.autore_id ?? riga.user_id) ?? null,
@@ -305,7 +312,7 @@ app.get('/api/authors/:username', endpoint(async (req, res) => {
   }
   const { data: profilo, error } = await supabasePubblico
     .from('profiles')
-    .select('id, username, nome, bio, avatar_url, creato_il')
+    .select('id, username, nome, bio, avatar_url, ruolo, creato_il')
     .eq('username', req.params.username)
     .maybeSingle()
   if (error) throw erroreHttp(503, 'Non è stato possibile caricare il profilo Supabase.')
@@ -390,6 +397,24 @@ app.post('/api/projects', routeProtetta(async (req, res) => {
       stato: statoAi === 'nascosto' ? 'in_attesa' : 'in_attesa',
       creato_il: new Date(),
     })
+  }
+
+  // Prima pubblicazione: da «utente» a «creatore». La promozione passa da
+  // una funzione SQL «security definer» (promuovi_a_creatore in schema.sql)
+  // perché le regole RLS impediscono a ognuno di cambiare il proprio ruolo:
+  // la funzione accetta solo il passaggio utente → creatore, di se stesso.
+  if (req.account.ruolo === 'utente' && urlSupabase && chiaveAnonSupabase) {
+    const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]
+    if (token) {
+      const clientUtente = createClient(urlSupabase, chiaveAnonSupabase, {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { headers: { Authorization: `Bearer ${token}` } },
+      })
+      const { error: errorePromozione } = await clientUtente.rpc('promuovi_a_creatore', {
+        id_utente: req.account.id,
+      })
+      if (errorePromozione) console.error('Promozione a creatore non riuscita:', errorePromozione.message)
+    }
   }
 
   res.status(201).json({
@@ -536,6 +561,146 @@ app.post('/api/moderation/projects/:id/scan', routeModeratore(async (req, res) =
   res.json(esito)
 }))
 
+// ─── Cancellazione definitiva dell'account ─────────────────────────────
+// Toglie tutto ciò che l'utente ha creato: progetti (con i file in Storage),
+// commenti, like, follow, letture, interazioni, notifiche, segnalazioni e
+// profilo. L'utente di autenticazione Supabase si cancella solo se nel .env
+// c'è SUPABASE_SERVICE_ROLE_KEY; senza, restano solo credenziali senza dati.
+app.delete('/api/account', routeProtetta(async (req, res) => {
+  const db = database()
+  const idUtente = req.account.id
+
+  // 1) Progetti dell'utente (i file per piattaforma sono dentro «files»)
+  const progetti = await db.collection('projects').find({ autore_id: idUtente }).toArray()
+  const idProgetti = progetti.map((p) => p.id)
+
+  // 2) Commenti scritti dall'utente o sui suoi progetti (per like e coda AI)
+  const idCommentiSuoi = await db.collection('comments').distinct('id', { user_id: idUtente })
+  const idCommentiSuiSuoi = idProgetti.length
+    ? await db.collection('comments').distinct('id', { project_id: { $in: idProgetti } })
+    : []
+  const idCommenti = [...new Set([...idCommentiSuoi, ...idCommentiSuiSuoi])]
+
+  // 3) File in Supabase Storage: li rimuove il proprietario con il suo token
+  const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]
+  let profiloEliminato = false
+  if (urlSupabase && chiaveAnonSupabase && token) {
+    const clientUtente = createClient(urlSupabase, chiaveAnonSupabase, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    })
+    const percorsi = []
+    for (const p of progetti) {
+      if (p.file_path) percorsi.push(p.file_path)
+      if (p.cover_path) percorsi.push(p.cover_path)
+      for (const immagine of p.immagini ?? []) percorsi.push(immagine)
+      for (const file of p.files ?? []) {
+        const percorso = typeof file === 'string' ? file : (file?.file_path ?? file?.percorso)
+        if (percorso) percorsi.push(percorso)
+      }
+    }
+    if (percorsi.length) {
+      const { error: erroreFile } = await clientUtente.storage.from('freehub').remove(percorsi)
+      if (erroreFile) console.error('File non rimossi dallo storage:', erroreFile.message)
+    }
+    // Profilo: se le regole lo permettono si elimina del tutto, altrimenti
+    // si svuota (niente nome, bio, avatar): i dati personali spariscono comunque.
+    const { error: erroreProfilo } = await clientUtente.from('profiles').delete().eq('id', idUtente)
+    if (!erroreProfilo) profiloEliminato = true
+    else {
+      await clientUtente.from('profiles').update({
+        username: `utente-cancellato-${idUtente.slice(0, 8)}`,
+        bio: null,
+        avatar_url: null,
+        cover_url: null,
+      }).eq('id', idUtente)
+    }
+  }
+
+  // 4) Contenuti in PocketBase (il server agisce come superuser)
+  if (idCommenti.length) {
+    await db.collection('likes').deleteMany({ comment_id: { $in: idCommenti } })
+  }
+  await db.collection('comments').deleteMany({
+    $or: [{ user_id: idUtente }, ...(idProgetti.length ? [{ project_id: { $in: idProgetti } }] : [])],
+  })
+  await db.collection('likes').deleteMany({
+    $or: [{ user_id: idUtente }, ...(idProgetti.length ? [{ project_id: { $in: idProgetti } }] : [])],
+  })
+  await db.collection('follows').deleteMany({
+    $or: [{ follower_id: idUtente }, { seguito_id: idUtente }],
+  })
+  for (const nome of ['reading', 'interazioni', 'notifiche', 'reports']) {
+    await db.collection(nome).deleteMany({ user_id: idUtente })
+  }
+  if (idProgetti.length) {
+    await db.collection('projects').deleteMany({ autore_id: idUtente })
+  }
+  if (idProgetti.length || idCommenti.length) {
+    await db.collection('moderation_queue').deleteMany({
+      target_id: { $in: [...idProgetti, ...idCommenti] },
+    })
+  }
+
+  // 5) Credenziali di accesso: solo con la chiave service role (opzionale)
+  let utenteAuthEliminato = false
+  const chiaveService = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (urlSupabase && chiaveService) {
+    const admin = createClient(urlSupabase, chiaveService, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
+    const { error } = await admin.auth.admin.deleteUser(idUtente)
+    utenteAuthEliminato = !error
+    if (error) console.error('Utente Supabase non rimosso:', error.message)
+  }
+
+  res.json({ ok: true, profiloEliminato, utenteAuthEliminato })
+}))
+
+// ─── Chat interna dello staff (moderatori e admin) ─────────────────────
+// Messaggi brevi tra i membri dello staff: si leggono gli ultimi, si scrive
+// con un POST. Solo staff può accedere (routeModeratore).
+
+app.get('/api/staff/chat', routeModeratore(async (_req, res) => {
+  const messaggi = await database().collection('staff_chat')
+    .find({})
+    .sort({ creato_il: -1 })
+    .limit(150)
+    .toArray()
+  res.json(messaggi.reverse().map(proiezione))
+}))
+
+app.post('/api/staff/chat', routeModeratore(async (req, res) => {
+  const testo = typeof req.body?.testo === 'string' ? req.body.testo.trim() : ''
+  if (!testo || testo.length > 1000) {
+    throw erroreHttp(400, 'Messaggio non valido (massimo 1000 caratteri).')
+  }
+  // Il nome del mittente lo prendiamo dal profilo Supabase, col suo token
+  const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]
+  let nome = 'Staff'
+  if (urlSupabase && chiaveAnonSupabase && token) {
+    const clientUtente = createClient(urlSupabase, chiaveAnonSupabase, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    })
+    const { data } = await clientUtente
+      .from('profiles')
+      .select('nome, username')
+      .eq('id', req.account.id)
+      .maybeSingle()
+    nome = data?.nome || data?.username || 'Staff'
+  }
+  const messaggio = {
+    id: randomUUID(),
+    user_id: req.account.id,
+    nome,
+    testo,
+    creato_il: new Date(),
+  }
+  await database().collection('staff_chat').insertOne(messaggio)
+  res.status(201).json(proiezione(messaggio))
+}))
+
 app.delete('/api/projects/:id', routeProtetta(async (req, res) => {
   if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
   const progetti = database().collection('projects')
@@ -599,7 +764,8 @@ app.patch('/api/moderation/reports/:id/resolve', routeModeratore(async (req, res
   res.json({ ok: true })
 }))
 
-app.post('/api/projects/:id/download', endpoint(async (req, res) => {
+// ── Collezioni pubbliche ──
+app.get('/api/collezioni', endpoint(async (_req, res) => {
   if (!idValido(req.params.id)) throw erroreHttp(400, 'Progetto non valido.')
   const risultato = await database().collection('projects').updateOne(
     { id: req.params.id, stato: 'approvato' },
@@ -706,6 +872,54 @@ app.get('/api/projects/:id/like', routeProtetta(async (req, res) => {
   res.json({ mi_piace: Boolean(presente) })
 }))
 
+// Like su un commento
+app.post('/api/comments/:id/like', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Commento non valido.')
+  const db = database()
+  const commento = await db.collection('comments').findOne({ id: req.params.id })
+  if (!commento) throw erroreHttp(404, 'Commento non trovato.')
+  const chiave = { user_id: req.account.id, comment_id: req.params.id }
+  const presente = await db.collection('likes').findOne(chiave, { projection: { _id: 1 } })
+
+  if (presente) {
+    await db.collection('likes').deleteOne(chiave)
+  } else {
+    await db.collection('likes').insertOne({ ...chiave, creato_il: new Date() })
+    // Notifica all'autore del commento
+    const { data: profiloAttore } = await supabasePubblico
+      .from('profiles')
+      .select('nome, username')
+      .eq('id', req.account.id)
+      .maybeSingle()
+    const nomeAttore = profiloAttore?.nome || profiloAttore?.username || 'Qualcuno'
+    if (commento.user_id !== req.account.id) {
+      await database().collection('notifiche').insertOne({
+        id: randomUUID(),
+        user_id: commento.user_id,
+        tipo: 'like',
+        testo: `${nomeAttore} ha messo «mi piace» al tuo commento`,
+        progetto_id: commento.project_id,
+        progetto_slug: commento.progetto_slug ?? null,
+        autore_id: req.account.id,
+        letto: false,
+        creato_il: new Date(),
+      })
+    }
+  }
+  const likeCount = await db.collection('likes').countDocuments({ comment_id: req.params.id })
+  res.json({ mi_piace: !presente, like_count: likeCount })
+}))
+
+// Il commento piace all'utente corrente? (per colorare il cuore)
+app.get('/api/comments/:id/like', routeProtetta(async (req, res) => {
+  if (!idValido(req.params.id)) throw erroreHttp(400, 'Commento non valido.')
+  const presente = await database().collection('likes').findOne(
+    { user_id: req.account.id, comment_id: req.params.id },
+    { projection: { _id: 1 } },
+  )
+  res.json({ mi_piace: Boolean(presente) })
+}))
+
 // I progetti a cui l'utente ha messo «mi piace» (pagina Preferiti),
 // nell'ordine in cui li ha messi (dal più recente).
 app.get('/api/likes/miei', routeProtetta(async (req, res) => {
@@ -803,6 +1017,36 @@ app.post('/api/projects/:id/comments', routeProtetta(async (req, res) => {
   }
 
   const [conAutore] = await conAutori([proiezione(commento)])
+
+  // ── Menzioni @username nel testo del commento ──
+  try {
+    const menzioni = [...testo.matchAll(/@([a-z0-9_-]{3,24})/gi)].map(
+      (m) => m[1],
+    )
+    if (menzioni.length > 0 && supabasePubblico) {
+      const profili = await supabasePubblico
+        .from('profiles')
+        .select('id, username, nome')
+        .in('username', menzioni.map((m) => m.toLowerCase()))
+      for (const profilo of profili.data ?? []) {
+        if (profilo.id === req.account.id) continue // non notificare te stesso
+        await database().collection('notifiche').insertOne({
+          id: randomUUID(),
+          user_id: profilo.id,
+          tipo: 'menzione',
+          testo: `${conAutore.autore?.nome ?? 'Qualcuno'} ti ha menzionato in un commento su «${progetto.titolo}»`,
+          progetto_id: progetto.id,
+          progetto_slug: progetto.slug,
+          autore_id: req.account.id,
+          letto: false,
+          creato_il: new Date(),
+        })
+      }
+    }
+  } catch (e) {
+    console.error('Menzioni non create:', e.message)
+  }
+
   res.status(201).json(conAutore)
 }))
 

@@ -165,6 +165,18 @@ const COLLEZIONI = [
     ],
     indici: ['CREATE INDEX idx_notifiche_utente ON notifiche (user_id, creato_il)'],
   },
+  {
+    // Chat interna dello staff (moderatori e admin): messaggi semplici,
+    // letti solo dal server che gira come superuser.
+    nome: 'staff_chat',
+    campi: [
+      ['user_id', 'text', true],
+      ['nome', 'text'],
+      ['testo', 'text'],
+      ['creato_il', 'text'],
+    ],
+    indici: ['CREATE INDEX idx_staff_chat_data ON staff_chat (creato_il)'],
+  },
 ]
 
 function corpoCollezione({ nome, campi, indici }) {

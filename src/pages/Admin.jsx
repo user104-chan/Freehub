@@ -204,7 +204,7 @@ export default function Admin() {
       <div className="mx-auto max-w-md py-16 text-center">
         <h1 className="text-xl font-bold">Pannello di moderazione</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Serve Supabase: aggiungi le chiavi in .env ed esegui schema.sql (vedi README).
+          Il pannello di moderazione è attivo quando il backend è configurato.
         </p>
       </div>
     )
@@ -249,7 +249,7 @@ export default function Admin() {
       <header>
         <h1 className="text-2xl font-bold">Moderazione</h1>
         <p className="text-sm text-muted-foreground">
-          Il filtro AI (Fase 5) giudica progetti e commenti con regole semplici: rischio basso →
+          Il filtro AI giudica progetti e commenti con regole semplici: rischio basso →
           approvato, medio → in attesa, alto → nascosto. L'AI nasconde e propone, mai cancella:
           qui confermi o riapri con un click.
         </p>

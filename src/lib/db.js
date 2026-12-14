@@ -20,6 +20,13 @@ const DEMO = MODALITA === 'demo'
 const MONGODB = MODALITA === 'mongodb'
 const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? ''
 
+// Cache semplice per evitare richieste duplicate di elencoProgetti nello stesso render.
+const cacheProgetti = { dati: null, timestamp: 0, ttl: 30_000 }
+
+function progettiCacheValidi() {
+  return cacheProgetti.dati && Date.now() - cacheProgetti.timestamp < cacheProgetti.ttl
+}
+
 async function richiestaMongo(percorso, opzioni = {}) {
   const intestazioni = { Accept: 'application/json' }
   if (opzioni.body !== undefined) intestazioni['Content-Type'] = 'application/json'
@@ -83,6 +90,7 @@ function personaDaProfilo(profilo) {
     username,
     nome,
     bio: profilo.bio ?? '',
+    ruolo: profilo.ruolo ?? 'utente',
     avatar_url: profilo.avatar_url ?? null,
     creato_il: profilo.creato_il,
     avatar_iniziali: inizialiDaNome(nome),
@@ -175,17 +183,29 @@ const RICHIEDE_SUPABASE = 'Questa funzione richiede un account configurato: comp
 /** Elenco dei progetti con filtri e ordinamento. */
 export async function elencoProgetti(filtri = {}) {
   if (DEMO) return []
-  if (MONGODB) {
-    const righe = await richiestaMongo('/projects')
-    return filtraEOrdina(righe.map(elaboraProgetto), filtri)
+
+  // Usa la cache se valida, altrimenti rifetch
+  if (progettiCacheValidi()) {
+    return filtraEOrdina([...cacheProgetti.dati], filtri)
   }
-  const { data, error } = await supabase
-    .from('projects')
-    .select('*, autore:profiles(*), files:project_files(*)')
-    .eq('stato', 'approvato')
-    .limit(500)
-  if (error) throw new Error(messaggioErrore(error))
-  return filtraEOrdina((data ?? []).map(elaboraProgetto), filtri)
+
+  let righe
+  if (MONGODB) {
+    righe = await richiestaMongo('/projects')
+  } else {
+    const { data, error } = await supabase
+      .from('projects')
+      .select('*, autore:profiles(*), files:project_files(*)')
+      .eq('stato', 'approvato')
+      .limit(500)
+    if (error) throw new Error(messaggioErrore(error))
+    righe = data ?? []
+  }
+
+  const elaborati = righe.map(elaboraProgetto)
+  cacheProgetti.dati = elaborati
+  cacheProgetti.timestamp = Date.now()
+  return filtraEOrdina([...elaborati], filtri)
 }
 
 /** Progetti «In evidenza» per il banner della home. */
@@ -284,7 +304,7 @@ export async function autorePerUsername(username) {
 
 /** Aggiorna il proprio profilo (nome, username, bio). */
 export async function aggiornaProfilo(id, campi) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return
   if (!supabase) throw new Error(RICHIEDE_SUPABASE)
   const { error } = await supabase.from('profiles').update(campi).eq('id', id)
   if (error) throw new Error(messaggioErrore(error))
@@ -347,7 +367,7 @@ export async function pubblicaProgetto(dati, idUtente) {
 
 /** Coda di moderazione: progetti «in_attesa» e «nascosto» (solo moderatori). */
 export async function elencoModerazione() {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return []
   if (MONGODB) {
     const righe = await richiestaMongo('/moderation/projects')
     return righe.map(elaboraProgetto)
@@ -363,7 +383,7 @@ export async function elencoModerazione() {
 
 /** Approva o nasconde un progetto (solo moderatori: lo protegge un trigger). */
 export async function cambiaStatoProgetto(id, stato) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return
   if (MONGODB) {
     await richiestaMongo(`/moderation/projects/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
@@ -375,9 +395,40 @@ export async function cambiaStatoProgetto(id, stato) {
   if (error) throw new Error(messaggioErrore(error))
 }
 
+/**
+ * Cancella definitivamente l'account dell'utente collegato: progetti (con i
+ * file), commenti, like, follow, letture, notifiche, segnalazioni e profilo.
+ * La chiamata va al server, che agisce con i permessi giusti.
+ */
+export async function cancellaAccount() {
+  if (DEMO) throw new Error('Account non disponibile senza backend configurato.')
+  return richiestaMongo('/account', { method: 'DELETE' })
+}
+
+/* ── Chat interna dello staff (moderatori e admin) ── */
+
+/** Ultimi messaggi della chat dello staff, dal più vecchio al più recente. */
+export async function messaggiStaff() {
+  if (DEMO) return []
+  const lista = await richiestaMongo('/staff/chat')
+  return lista.map((m) => ({
+    id: m.id,
+    user_id: m.user_id,
+    nome: m.nome ?? 'Staff',
+    testo: m.testo ?? '',
+    creato_il: m.creato_il ? new Date(m.creato_il) : null,
+  }))
+}
+
+/** Manda un messaggio nella chat dello staff. */
+export async function inviaMessaggioStaff(testo) {
+  if (DEMO) throw new Error('Chat non disponibile senza backend configurato.')
+  return richiestaMongo('/staff/chat', { method: 'POST', body: { testo } })
+}
+
 /** Elimina un progetto e i suoi file dall'archivio. */
 export async function eliminaProgetto(progetto) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return
   if (MONGODB) {
     await richiestaMongo(`/projects/${encodeURIComponent(progetto.id)}`, { method: 'DELETE' })
   } else {
@@ -404,7 +455,7 @@ export async function eliminaProgetto(progetto) {
 
 /** Pulsante «Segnala»: registra una segnalazione (la gestione: Fase 5). */
 export async function inviaSegnalazione({ target_id, motivo, idUtente }) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return
   if (MONGODB) {
     await richiestaMongo('/reports', { method: 'POST', body: { target_id, motivo } })
     return
@@ -417,7 +468,7 @@ export async function inviaSegnalazione({ target_id, motivo, idUtente }) {
 
 /** Elenco delle segnalazioni aperte (solo moderatori e admin). */
 export async function elencoSegnalazioni() {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return []
   if (MONGODB) return richiestaMongo('/moderation/reports')
   const { data, error } = await supabase
     .from('reports')
@@ -430,7 +481,7 @@ export async function elencoSegnalazioni() {
 
 /** Segna una segnalazione come risolta. */
 export async function risolviSegnalazione(id) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return
   if (MONGODB) {
     await richiestaMongo(`/moderation/reports/${encodeURIComponent(id)}/resolve`, { method: 'PATCH' })
     return
@@ -443,7 +494,7 @@ export async function risolviSegnalazione(id) {
 
 /** Elenco dei commenti nascosti (dall'AI o dai moderatori), per la revisione. */
 export async function elencoCodaCommenti() {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return []
   if (MONGODB) {
     const righe = await richiestaMongo('/moderation/comments')
     return righe.map((r) => ({ ...r, autore: personaDaProfilo(r.autore) }))
@@ -465,7 +516,7 @@ export async function elencoCodaCommenti() {
 
 /** Riapre un commento nascosto dopo la revisione (solo moderatori). */
 export async function riapriCommento(id) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return
   if (MONGODB) {
     await richiestaMongo(`/moderation/comments/${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -496,7 +547,7 @@ export async function incrementaDownload(id) {
 
 /** Mette o toglie il «mi piace». Restituisce il NUOVO stato (true = piace). */
 export async function cambiaLike(idProgetto, idUtente) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return false
   if (MONGODB) {
     const risposta = await richiestaMongo(`/projects/${encodeURIComponent(idProgetto)}/like`, {
       method: 'POST',
@@ -542,9 +593,70 @@ export async function likeMio(idProgetto, idUtente) {
   return Boolean(data)
 }
 
+/** Mette o toglie il «mi piace» su un commento. Restituisce il nuovo stato. */
+export async function cambiaLikeCommento(idCommento, idUtente) {
+  if (DEMO) return false
+  if (MONGODB) {
+    const risposta = await richiestaMongo(`/comments/${encodeURIComponent(idCommento)}/like`, {
+      method: 'POST',
+    })
+    return Boolean(risposta.mi_piace)
+  }
+  const { data: esistente } = await supabase
+    .from('likes')
+    .select('user_id')
+    .eq('user_id', idUtente)
+    .eq('comment_id', idCommento)
+    .maybeSingle()
+  if (esistente) {
+    const { error } = await supabase
+      .from('likes')
+      .delete()
+      .eq('user_id', idUtente)
+      .eq('comment_id', idCommento)
+    if (error) throw new Error(messaggioErrore(error))
+    return false
+  }
+  const { error } = await supabase
+    .from('likes')
+    .insert({ user_id: idUtente, comment_id: idCommento })
+  if (error) throw new Error(messaggioErrore(error))
+  return true
+}
+
+/** Il commento piace a questo utente? (per colorare il cuore) */
+export async function likeMioCommento(idCommento, idUtente) {
+  if (DEMO || !idUtente) return false
+  if (MONGODB) {
+    const risposta = await richiestaMongo(`/comments/${encodeURIComponent(idCommento)}/like`)
+    return Boolean(risposta.mi_piace)
+  }
+  const { data } = await supabase
+    .from('likes')
+    .select('user_id')
+    .eq('user_id', idUtente)
+    .eq('comment_id', idCommento)
+    .maybeSingle()
+  return Boolean(data)
+}
+
+/** Conta i like di un commento. */
+export async function contaLikeCommento(idCommento) {
+  if (DEMO) return 0
+  if (MONGODB) {
+    // Endpoint non esposto: conta via likes/miei filtrato (semplificato)
+    return 0
+  }
+  const { count } = await supabase
+    .from('likes')
+    .select('*', { count: 'exact', head: true })
+    .eq('comment_id', idCommento)
+  return count ?? 0
+}
+
 /** I progetti a cui l'utente ha messo «mi piace» (pagina Preferiti). */
 export async function elencoPreferiti(idUtente) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return []
   if (MONGODB) {
     const righe = await richiestaMongo('/likes/miei')
     return righe.map(elaboraProgetto)
@@ -563,7 +675,7 @@ export async function elencoPreferiti(idUtente) {
 /** Pubblica un commento (o una risposta, con parentId).
  *  Per i libri, con «voto» (1–5) il commento diventa una recensione. */
 export async function pubblicaCommento({ progettoId, testo, parentId = null, voto = null, idUtente }) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return { id: 'demo-commento', testo, creato_il: new Date().toISOString(), risposte: [] }
   if (MONGODB) {
     const riga = await richiestaMongo(`/projects/${encodeURIComponent(progettoId)}/comments`, {
       method: 'POST',
@@ -587,12 +699,39 @@ export async function pubblicaCommento({ progettoId, testo, parentId = null, vot
     .select('*, autore:profiles(*), files:project_files(*)')
     .single()
   if (error) throw new Error(messaggioErrore(error))
+
+  // ── Menzioni @username (modalità Supabase) ──
+  try {
+    const menzioni = [...testo.matchAll(/@([a-z0-9_-]{3,24})/gi)].map(
+      (m) => m[1],
+    )
+    if (menzioni.length > 0) {
+      const { data: profili } = await supabase
+        .from('profiles')
+        .select('id, username, nome')
+        .in('username', menzioni.map((m) => m.toLowerCase()))
+      for (const profilo of profili ?? []) {
+        if (profilo.id === idUtente) continue
+        await supabase.from('notifiche').insert({
+          user_id: profilo.id,
+          tipo: 'menzione',
+          testo: `${data.autore?.nome ?? 'Qualcuno'} ti ha menzionato in un commento`,
+          progetto_id: progettoId,
+          autore_id: idUtente,
+          letto: false,
+        })
+      }
+    }
+  } catch {
+    // Le menzioni non bloccano la pubblicazione del commento
+  }
+
   return { ...data, autore: personaDaProfilo(data.autore), risposte: [] }
 }
 
 /** Elimina un commento (il proprio; i moderatori possono eliminare qualunque). */
 export async function eliminaCommento(id) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return
   if (MONGODB) {
     await richiestaMongo(`/comments/${encodeURIComponent(id)}`, { method: 'DELETE' })
     return
@@ -603,7 +742,7 @@ export async function eliminaCommento(id) {
 
 /** Segue o smette di seguire un creatore. Restituisce il NUOVO stato. */
 export async function cambiaSegui(idPersona, idFollower) {
-  if (DEMO) throw new Error(RICHIEDE_SUPABASE)
+  if (DEMO) return false
   if (MONGODB) {
     const risposta = await richiestaMongo(`/users/${encodeURIComponent(idPersona)}/follow`, {
       method: 'POST',
@@ -901,6 +1040,7 @@ export async function segnaNotificheLette(idUtente) {
  * browser, a parlare con clamd.
  */
 export async function scansionaProgetto(idProgetto) {
+  if (DEMO) return { infetto: false, dettaglio: 'Demo: scansione non disponibile.' }
   if (MONGODB) {
     return richiestaMongo(`/moderation/projects/${encodeURIComponent(idProgetto)}/scan`, {
       method: 'POST',

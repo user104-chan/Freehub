@@ -5,6 +5,7 @@ import * as db from '@/lib/db'
 import * as storage from '@/lib/storage'
 import { slugDaTitolo } from '@/lib/db'
 import { LIMITI } from '@/lib/limiti'
+import { TAG_POPOLARI } from '@/data/tagSito'
 import { useAuth } from '@/context/AuthContext'
 import { Bottone } from '@/components/ui/bottone'
 import { Card, CardContenuto, CardIntestazione, CardTitolo } from '@/components/ui/card'
@@ -38,11 +39,9 @@ async function comprimiImmagine(file) {
 function AvvisoConfigurazione() {
   return (
     <div className="mx-auto max-w-md py-16 text-center">
-      <h1 className="text-xl font-bold">La pubblicazione serve Supabase</h1>
+      <h1 className="text-xl font-bold">Pubblicazione non attiva</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Aggiungi <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code> nel file{' '}
-        <code>.env</code>, poi esegui <code>schema.sql</code> nell'editor SQL di Supabase:
-        tutte le istruzioni sono nel README.
+        La pubblicazione dei progetti è attiva quando il backend è configurato.
       </p>
       <Bottone comeFiglio variante="contorno" className="mt-6">
         <Link to="/">Torna alla home</Link>
@@ -140,6 +139,15 @@ export default function Pubblica() {
   const [tipo, setTipo] = useState('gioco')
   const [descrizione, setDescrizione] = useState('')
   const [tag, setTag] = useState('')
+
+  // Aggiunge un tag suggerito al campo, mantenendo la virgola finale per
+  // continuare a scrivere. Ignora doppioni e il massimo di 6 tag.
+  function aggiungiTagSuggerito(nuovo) {
+    const lista = tag.split(',').map((t) => t.trim()).filter(Boolean)
+    if (lista.some((t) => t.toLowerCase() === nuovo) || lista.length >= 6) return
+    setTag(`${[...lista, nuovo].join(', ')}, `)
+  }
+
   // Libri: un unico file. Giochi e app: un file per ogni sistema.
   const [file, setFile] = useState(null)
   const [fileDiPiattaforma, setFileDiPiattaforma] = useState({})
@@ -488,6 +496,21 @@ export default function Pubblica() {
                   placeholder="es. arcade, spazio, pixel-art"
                 />
               </label>
+
+              {/* Suggerimenti rapidi: i generi più usati del sito. Un click
+                  aggiunge il tag al campo (rispettando il massimo di 6). */}
+              <div className="flex flex-wrap gap-1.5">
+                {TAG_POPOLARI.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => aggiungiTagSuggerito(t)}
+                    className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
 
               {tipo === 'libro' && (
                 <div className="grid gap-3 sm:grid-cols-2">

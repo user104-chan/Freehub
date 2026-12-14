@@ -47,14 +47,23 @@ export function FornitoreAuth({ children }) {
     }
   }, [sessione?.user?.id])
 
+  // Uscita dall'account: chiude la sessione Supabase e svuota i dati locali
+  async function esci() {
+    if (supabase) await supabase.auth.signOut()
+    setSessione(null)
+    setProfilo(null)
+  }
+
   const valore = {
     pronto,
     utente: sessione?.user ?? null,
     profilo,
     ruolo: profilo?.ruolo ?? 'utente',
+    èCreatore: ['creatore', 'moderatore', 'admin'].includes(profilo?.ruolo),
     èModeratore: ['moderatore', 'admin'].includes(profilo?.ruolo),
     èAdmin: profilo?.ruolo === 'admin',
     modalitaDati,
+    esci,
     aggiornaProfiloLocale(campi) {
       setProfilo((p) => (p ? { ...p, ...campi } : p))
     },

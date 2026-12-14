@@ -623,7 +623,7 @@ export default function Leggi() {
 
       {!salvataggioAttivo && (
         <p role="note" className="shrink-0 bg-amber-500/10 px-3 py-1 text-center text-xs text-amber-700 dark:text-amber-400">
-          Stai leggendo {modalitaDati === 'demo' ? 'in modalità demo' : 'senza account'}: posizione e segnalibri non vengono salvati.
+          Stai leggendo senza account: posizione e segnalibri non vengono salvati.
         </p>
       )}
 

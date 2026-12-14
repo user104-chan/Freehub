@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import * as db from '@/lib/db'
+import { TAG_SITO } from '@/data/tagSito'
 import { Input } from '@/components/ui/input'
 import Chip from '@/components/Chip'
 import CardProgetto from '@/components/CardProgetto'
@@ -57,7 +58,9 @@ export default function Esplora() {
   const [piattaforma, setPiattaforma] = useState('tutti')
   const [tag, setTag] = useState([])
   const [ordine, setOrdine] = useState('tendenza')
-  const [tagDisponibili, setTagDisponibili] = useState([])
+  // I filtri tag partono dai 100 generi del sito; a quelli si aggiungono i tag
+  // realmente usati nei progetti pubblicati.
+  const [tagDisponibili, setTagDisponibili] = useState(TAG_SITO)
   const [risultati, setRisultati] = useState(null)
   const [caricamento, setCaricamento] = useState(true)
   const [errore, setErrore] = useState(false)
@@ -70,7 +73,11 @@ export default function Esplora() {
 
   useEffect(() => {
     db.elencoTag()
-      .then(setTagDisponibili)
+      .then((daDb) =>
+        setTagDisponibili(
+          [...new Set([...TAG_SITO, ...daDb])].sort((a, b) => a.localeCompare(b, 'it')),
+        ),
+      )
       .catch(() => {})
   }, [])
 

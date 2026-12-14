@@ -19,10 +19,12 @@ create table if not exists public.profiles (
   username   text unique not null,
   nome       text not null default '',
   avatar_url text,
+  cover_url  text,
   bio        text not null default '',
-  ruolo      text not null default 'utente' check (ruolo in ('utente','moderatore','admin')),
+  ruolo      text not null default 'utente' check (ruolo in ('utente','creatore','moderatore','admin')),
   creato_il  timestamptz not null default now()
 );
+alter table public.profiles add column if not exists cover_url text;
 
 -- ─────────────────────────────────────────────────────────────────────
 -- 2. PROGETTI — giochi, app e libri (nessuna sezione per modelli LLM)
@@ -71,14 +73,21 @@ alter table public.projects add column if not exists scan_clamav text;
 alter table public.projects add column if not exists scanato_il  timestamptz;
 
 -- ─────────────────────────────────────────────────────────────────────
--- 3. LIKE — uno per utente per progetto
+-- 3. LIKE — uno per utente per progetto o per commento
 -- ─────────────────────────────────────────────────────────────────────
 create table if not exists public.likes (
   user_id    uuid not null references public.profiles on delete cascade,
-  project_id uuid not null references public.projects on delete cascade,
+  project_id uuid references public.projects on delete cascade,
+  comment_id uuid references public.comments on delete cascade,
   creato_il  timestamptz not null default now(),
-  primary key (user_id, project_id)
+  primary key (user_id, project_id, comment_id),
+  check (
+    (project_id is not null and comment_id is null) or
+    (project_id is null and comment_id is not null)
+  )
 );
+create index if not exists idx_likes_coppia ON likes (user_id, project_id);
+create index if not exists idx_likes_comment ON likes (comment_id);
 
 -- ─────────────────────────────────────────────────────────────────────
 -- 4. COMMENTI — per i libri diventano recensioni (voto 1–5 stelle)
@@ -297,6 +306,31 @@ create policy "Ognuno aggiorna il proprio profilo" on public.profiles
   for update using (id = auth.uid())
   with check (id = auth.uid() and ruolo = public.ruolo_utente());
 
+-- Per i database già creati: il vincolo del ruolo include ora anche
+-- «creatore». Da rieseguire dopo un aggiornamento di schema.sql.
+alter table public.profiles drop constraint if exists profiles_ruolo_check;
+alter table public.profiles add constraint profiles_ruolo_check
+  check (ruolo in ('utente','creatore','moderatore','admin'));
+
+-- Promuove un utente a «creatore» alla prima pubblicazione. È «security
+-- definer» per superare il divieto di auto-promozione, ma accetta solo il
+-- passaggio utente → creatore e solo per se stessi: un utente non può
+-- ottenere ruoli superiori con questa funzione.
+create or replace function public.promuovi_a_creatore(id_utente uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is distinct from id_utente then
+    raise exception 'Solo l''interessato può essere promosso a creatore.';
+  end if;
+  update public.profiles set ruolo = 'creatore'
+  where id = id_utente and ruolo = 'utente';
+end;
+$$;
+
 -- PROGETTI: tutti leggono i soli «approvato» (più i propri e, per
 -- moderatori/admin, anche gli altri stati); ognuno pubblica solo i propri,
 -- che nascono «in_attesa»; l'autore modifica/cancella i propri; i
@@ -328,7 +362,14 @@ drop policy if exists "Lettura dei like" on public.likes;
 create policy "Lettura dei like" on public.likes for select using (true);
 drop policy if exists "Ognuno mette il proprio like" on public.likes;
 create policy "Ognuno mette il proprio like" on public.likes
-  for insert to authenticated with check (user_id = auth.uid());
+  for insert to authenticated
+  with check (
+    user_id = auth.uid() and
+    (
+      (project_id is not null and comment_id is null) or
+      (project_id is null and comment_id is not null)
+    )
+  );
 drop policy if exists "Ognuno toglie il proprio like" on public.likes;
 create policy "Ognuno toglie il proprio like" on public.likes
   for delete to authenticated using (user_id = auth.uid());
@@ -456,7 +497,7 @@ create policy "Le tue interazioni restano tue" on public.interazioni
 create table if not exists public.notifiche (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references public.profiles on delete cascade,  -- destinatario
-  tipo        text not null check (tipo in ('like', 'commento', 'risposta', 'segui')),
+  tipo        text not null check (tipo in ('like', 'commento', 'risposta', 'segui', 'menzione')),
   testo       text not null,
   progetto_id uuid references public.projects on delete cascade,
   progetto_slug text,                                          -- per il link dalla lista
@@ -602,9 +643,80 @@ create policy "Cancellazione dei propri file" on public.project_files
   );
 
 -- ═══════════════════════════════════════════════════════════════════════
+-- COLLEZIONI PUBBLICHE — liste curate dagli utenti
+-- ═══════════════════════════════════════════════════════════════════════
+create table if not exists public.collezioni (
+  id           uuid primary key default gen_random_uuid(),
+  slug         text unique not null,
+  titolo       text not null,
+  descrizione  text not null default '',
+  autore_id    uuid not null references public.profiles on delete cascade,
+  pubblica     boolean not null default true,
+  creato_il    timestamptz not null default now(),
+  aggiornato_il timestamptz not null default now()
+);
+create index if not exists collezioni_autore on public.collezioni (autore_id);
+create index if not exists collezioni_pubblica on public.collezioni (pubblica, creato_il desc);
+
+create table if not exists public.collezione_elementi (
+  id            uuid primary key default gen_random_uuid(),
+  collezione_id uuid not null references public.collezioni on delete cascade,
+  progetto_id   uuid not null references public.projects on delete cascade,
+  creato_il     timestamptz not null default now(),
+  unique (collezione_id, progetto_id)
+);
+create index if not exists collezione_elementi_collezione on public.collezione_elementi (collezione_id);
+
+create table if not exists public.collezione_seguaci (
+  collezione_id uuid not null references public.collezioni on delete cascade,
+  user_id       uuid not null references public.profiles on delete cascade,
+  creato_il     timestamptz not null default now(),
+  primary key (collezione_id, user_id)
+);
+
+-- RLS collezioni
+alter table public.collezioni enable row level security;
+alter table public.collezione_elementi enable row level security;
+alter table public.collezione_seguaci enable row level security;
+
+drop policy if exists "Lettura collezioni pubbliche" on public.collezioni;
+create policy "Lettura collezioni pubbliche" on public.collezioni
+  for select using (pubblica = true or autore_id = auth.uid() or public.ruolo_utente() in ('moderatore','admin'));
+
+drop policy if exists "Autore gestisce proprie collezioni" on public.collezioni;
+create policy "Autore gestisce proprie collezioni" on public.collezioni
+  for all using (autore_id = auth.uid())
+  with check (autore_id = auth.uid());
+
+drop policy if exists "Lettura elementi collezioni" on public.collezione_elementi;
+create policy "Lettura elementi collezioni" on public.collezione_elementi
+  for select using (true);
+
+drop policy if exists "Autore gestisce elementi proprie collezioni" on public.collezione_elementi;
+create policy "Autore gestisce elementi proprie collezioni" on public.collezione_elementi
+  for all using (
+    exists (select 1 from public.collezioni c where c.id = collezione_id and c.autore_id = auth.uid())
+  )
+  with check (
+    exists (select 1 from public.collezioni c where c.id = collezione_id and c.autore_id = auth.uid())
+  );
+
+drop policy if exists "Lettura seguaci collezioni" on public.collezione_seguaci;
+create policy "Lettura seguaci collezioni" on public.collezione_seguaci
+  for select using (true);
+
+drop policy if exists "Ognuno segue collezioni" on public.collezione_seguaci;
+create policy "Ognuno segue collezioni" on public.collezione_seguaci
+  for insert to authenticated with check (user_id = auth.uid());
+
+drop policy if exists "Ognuno smette di seguire collezioni" on public.collezione_seguaci;
+create policy "Ognuno smette di seguire collezioni" on public.collezione_seguaci
+  for delete to authenticated using (user_id = auth.uid());
+
+-- ═══════════════════════════════════════════════════════════════════════
 -- ULTIMO PASSO (una volta sola): renditi admin.
 -- Registrati dal sito, poi sostituisci «tuo-username» e incolla qui:
 --
---   update public.profiles set ruolo = 'admin' where username = 'tuo-username';
+--   update public.profiles set ruolo = 'admin' where username = 'creator';
 --
 -- ═══════════════════════════════════════════════════════════════════════

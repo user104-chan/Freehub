@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { urlPubblico } from '@/lib/storage'
 
 // Colori degli avatar: uno per autore, dato da `colore_avatar`
 const COLORI_AVATAR = [
@@ -10,19 +11,31 @@ const COLORI_AVATAR = [
   'bg-indigo-600',
 ]
 
-// Cerchio con le iniziali dell'autore (niente immagini esterne)
+// Mostra l'immagine del profilo se c'è, altrimenti il cerchio con le iniziali
 export default function Avatar({ persona, className }) {
   if (!persona) return null
+
+  const url = persona.avatar_url ? urlPubblico(persona.avatar_url) : null
+
   return (
     <span
-      aria-hidden="true"
+      aria-hidden={url ? undefined : 'true'}
       className={cn(
-        'inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white',
-        COLORI_AVATAR[(persona.colore_avatar ?? 0) % COLORI_AVATAR.length],
+        'inline-flex size-8 shrink-0 items-center justify-center rounded-full overflow-hidden text-xs font-bold text-white',
         className,
       )}
     >
-      {persona.avatar_iniziali}
+      {url ? (
+        <img src={url} alt="" className="size-full object-cover" />
+      ) : (
+        <span
+          className={cn(
+            COLORI_AVATAR[(persona.colore_avatar ?? 0) % COLORI_AVATAR.length],
+          )}
+        >
+          {persona.avatar_iniziali}
+        </span>
+      )}
     </span>
   )
 }

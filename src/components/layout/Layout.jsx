@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   Bell, BookOpen, Compass, Flame, Gamepad2, Heart, Home,
-  Hash, Menu, Moon, Plus, Search, Settings, Sun, UserRound, X,
+  Hash, Menu, Moon, Plus, Search, Settings, ShieldCheck, Sun, UserRound, X,
 } from 'lucide-react'
 import { Bottone } from '@/components/ui/bottone'
 import Avatar from '@/components/Avatar'
-import { FornitoreAuth, useAuth } from '@/context/AuthContext'
+import { useAuth } from '@/context/AuthContext'
 import * as db from '@/lib/db'
+import { TAG_SITO, etichettaTag } from '@/data/tagSito'
 import { useTema } from '@/lib/hooks'
 import { cn } from '@/lib/utils'
 
@@ -15,19 +16,28 @@ const VOCI_NAV = [
   { a: '/', etichetta: 'Home', icona: Home },
   { a: '/esplora', etichetta: 'Di tendenza', icona: Flame },
   { a: '/tag', etichetta: 'Tag', icona: Hash },
+  { a: '/collezioni', etichetta: 'Collezioni', icona: Hash },
   { a: '/preferiti', etichetta: 'Seguiti e preferiti', icona: Heart },
   { a: '/giochi', etichetta: 'Giochi', icona: Gamepad2 },
   { a: '/app', etichetta: 'App', icona: Compass },
   { a: '/libri', etichetta: 'Libri', icona: BookOpen },
   { a: '/libreria', etichetta: 'Libreria', icona: BookOpen },
 ]
-const CATEGORIE = ['Tutti', 'Giochi', 'App', 'Libri', 'Azione', 'Puzzle', 'Strumenti', 'Narrativa', 'Rilassanti', 'Arcade', 'Produttività']
+// I primi quattro chip sono i tipi; poi i 100 generi del sito (src/data/tagSito.js):
+// ognuno punta alla ricerca Esplora per quel tag.
+const CATEGORIE = [
+  { etichetta: 'Tutti', a: '/' },
+  { etichetta: 'Giochi', a: '/giochi' },
+  { etichetta: 'App', a: '/app' },
+  { etichetta: 'Libri', a: '/libri' },
+  ...TAG_SITO.map((t) => ({ etichetta: etichettaTag(t), q: t })),
+]
 
 function Intestazione({ aperta, impostaAperta }) {
   const naviga = useNavigate()
   const percorso = useLocation().pathname
   const { temaAttuale, cambiaTema } = useTema()
-  const { utente, profilo } = useAuth()
+  const { utente, profilo, èModeratore } = useAuth()
   const [cerca, setCerca] = useState('')
   const [catalogo, setCatalogo] = useState([])
   const [suggerimentiAperti, setSuggerimentiAperti] = useState(false)
@@ -76,9 +86,9 @@ function Intestazione({ aperta, impostaAperta }) {
         <button type="button" onClick={() => impostaAperta((valore) => !valore)} className="hidden size-10 shrink-0 items-center justify-center rounded-full hover:bg-muted lg:inline-flex" aria-label={aperta ? 'Comprimi il menu' : 'Apri il menu'}>
           {aperta ? <X className="size-5" /> : <Menu className="size-5" />}
         </button>
-        <Link to="/" className="flex shrink-0 items-center gap-2 font-bold tracking-tight" aria-label="Freehub, pagina iniziale">
-          <span className="grid size-9 place-items-center rounded-xl bg-[#01875F] text-white"><Gamepad2 className="size-5" /></span>
-          <span className="text-[19px]">Freehub</span>
+        <Link to="/" className="flex shrink-0 items-center gap-2" aria-label="Freehub, pagina iniziale">
+          <img src="/favicon.svg" alt="" className="size-9 shrink-0" />
+          <span className="font-brand text-[20px] font-extrabold tracking-[-0.055em]">Free<span className="text-[#01875F]">hub</span></span>
         </Link>
 
         <form onSubmit={inviaRicerca} role="search" className="mx-auto hidden w-full max-w-[650px] md:flex" ref={contenitoreRicerca}>
@@ -111,6 +121,11 @@ function Intestazione({ aperta, impostaAperta }) {
           <button type="button" onClick={cambiaTema} className="grid size-10 place-items-center rounded-full hover:bg-muted" aria-label={`Tema ${temaAttuale}. Cambia tema`} title={`Tema: ${temaAttuale}`}>
             {temaAttuale === 'scuro' ? <Sun className="size-5" /> : <Moon className="size-5" />}
           </button>
+          {èModeratore && (
+            <Link to="/staff" className="grid size-10 place-items-center rounded-full hover:bg-muted" aria-label="Pannello staff" title="Pannello staff">
+              <ShieldCheck className="size-5 text-[#01875F]" aria-hidden="true" />
+            </Link>
+          )}
           <Link to="/pubblica" className="hidden h-10 items-center gap-2 rounded-full bg-[#01875F] px-4 text-sm font-semibold text-white transition hover:bg-[#006b49] sm:inline-flex"><Plus className="size-4" /> Pubblica</Link>
           {utente ? (
             <>
@@ -123,16 +138,22 @@ function Intestazione({ aperta, impostaAperta }) {
         </div>
       </div>
       <nav aria-label="Categorie" className={cn('no-scrollbar flex h-[48px] items-center gap-3 overflow-x-auto border-t border-border/50 px-3 sm:px-5', aperta ? 'lg:pl-[260px]' : 'lg:pl-[96px]')}>
-        {CATEGORIE.map((categoria, indice) => {
-          const percorsi = { Tutti: '/', Giochi: '/giochi', App: '/app', Libri: '/libri' }
-          return <Link key={categoria} to={percorsi[categoria] ?? `/esplora?q=${encodeURIComponent(categoria)}`} className={cn('shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition', indice === 0 && percorso === '/' ? 'bg-foreground text-background' : 'bg-muted hover:bg-accent')}>{categoria}</Link>
-        })}
+        {CATEGORIE.map((categoria, indice) => (
+          <Link
+            key={categoria.etichetta}
+            to={categoria.a ?? `/esplora?q=${encodeURIComponent(categoria.q)}`}
+            className={cn('shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition', indice === 0 && percorso === '/' ? 'bg-foreground text-background' : 'bg-muted hover:bg-accent')}
+          >
+            {categoria.etichetta}
+          </Link>
+        ))}
       </nav>
     </header>
   )
 }
 
 function BarraLaterale({ aperta }) {
+  const { èModeratore } = useAuth()
   return (
     <aside className={cn('fixed bottom-0 left-0 top-[110px] z-30 hidden border-r bg-background transition-[width] duration-200 lg:block', aperta ? 'w-[240px]' : 'w-[76px]')}>
       <nav aria-label="Navigazione principale" className="flex flex-col gap-1 p-3">
@@ -142,6 +163,11 @@ function BarraLaterale({ aperta }) {
           </NavLink>
         ))}
         <div className="my-2 border-t" />
+        {èModeratore && (
+          <NavLink to="/staff" title={!aperta ? 'Pannello staff' : undefined} className={({ isActive }) => cn('flex h-11 items-center gap-5 rounded-xl px-3 text-sm transition hover:bg-muted', isActive ? 'bg-muted font-semibold' : 'text-foreground/80', !aperta && 'justify-center px-0')}>
+            <ShieldCheck className="size-5 shrink-0 text-[#01875F]" aria-hidden="true" />{aperta && 'Pannello staff'}
+          </NavLink>
+        )}
         <NavLink to="/impostazioni" title={!aperta ? 'Impostazioni' : undefined} className={({ isActive }) => cn('flex h-11 items-center gap-5 rounded-xl px-3 text-sm transition hover:bg-muted', isActive ? 'bg-muted font-semibold' : 'text-foreground/80', !aperta && 'justify-center px-0')}>
           <Settings className="size-5 shrink-0" />{aperta && 'Impostazioni'}
         </NavLink>
@@ -156,6 +182,7 @@ function NavigazioneMobile() {
     { a: '/', etichetta: 'Home', icona: Home },
     { a: '/esplora', etichetta: 'Esplora', icona: Compass },
     { a: '/tag', etichetta: 'Tag', icona: Hash },
+    { a: '/collezioni', etichetta: 'Collezioni', icona: Hash },
     { a: '/pubblica', etichetta: 'Pubblica', icona: Plus, azione: true },
     { a: '/preferiti', etichetta: 'Seguiti', icona: Heart },
     { a: '/accedi', etichetta: 'Tu', icona: UserRound },
@@ -165,14 +192,31 @@ function NavigazioneMobile() {
   </ul></nav>
 }
 
+// Footer con i link legali: privacy (GDPR), termini di servizio e contatti
+// (punto di contatto DSA). Segue lo stesso rientro della barra laterale.
+function PièDiPagina({ sidebarAperta }) {
+  return (
+    <footer className={cn('border-t px-4 pb-24 pt-6 text-sm text-muted-foreground transition-[margin] duration-200 sm:px-6 lg:pb-6', sidebarAperta ? 'lg:ml-[240px]' : 'lg:ml-[76px]')}>
+      <div className="mx-auto flex w-full max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-2">
+        <p className="font-medium text-foreground">FreeHub</p>
+        <Link to="/privacy" className="hover:text-foreground hover:underline">Privacy</Link>
+        <Link to="/termini" className="hover:text-foreground hover:underline">Termini di servizio</Link>
+        <Link to="/contatti" className="hover:text-foreground hover:underline">Contatti</Link>
+        <p className="ml-auto">© {new Date().getFullYear()} Freehub's creator · Contenuti dei rispettivi autori.</p>
+      </div>
+    </footer>
+  )
+}
+
 export default function Layout({ children }) {
   const [sidebarAperta, setSidebarAperta] = useState(true)
-  return <FornitoreAuth><div className="min-h-svh bg-background text-foreground">
+  return <div className="min-h-svh bg-background text-foreground">
     <Intestazione aperta={sidebarAperta} impostaAperta={setSidebarAperta} />
     <BarraLaterale aperta={sidebarAperta} />
     <main className={cn('min-h-[calc(100svh-110px)] px-4 py-6 pb-24 transition-[margin] duration-200 sm:px-6 lg:pb-10', sidebarAperta ? 'lg:ml-[240px]' : 'lg:ml-[76px]')}>
       <div className="mx-auto w-full max-w-[1500px]">{children}</div>
     </main>
+    <PièDiPagina sidebarAperta={sidebarAperta} />
     <NavigazioneMobile />
-  </div></FornitoreAuth>
+  </div>
 }
