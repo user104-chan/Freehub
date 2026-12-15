@@ -192,79 +192,93 @@ export default function Impostazioni() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-3">
                       <label className="text-sm font-medium">Avatar</label>
-                      <div className="relative group">
+                      <div className="relative group inline-block">
                         {avatarPreview && (
-                          <div className="relative size-24 rounded-full overflow-hidden border border-muted">
-                            <img src={avatarPreview} alt="Avatar" className="size-full object-cover" />
+                          <>
+                            <div className="size-24 rounded-full overflow-hidden border border-muted">
+                              <img src={avatarPreview} alt="Avatar" className="size-full object-cover" />
+                            </div>
                             <button
                               type="button"
                               onClick={() => {
                                 setAvatarFile(null)
                                 setAvatarPreview(anteprimaDaPercorso(profilo?.avatar_url))
                               }}
-                              className="absolute -right-2 -bottom-2 size-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition"
+                              className="absolute -right-1 -top-1 z-10 size-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition"
                               aria-label="Rimuovi avatar"
                             >
                               <X className="size-3.5" />
                             </button>
-                          </div>
+                          </>
                         )}
-                        <label
-                          className="block mt-2 cursor-pointer flex items-center gap-2 rounded-full border border-dashed px-4 py-2 text-sm text-muted-foreground hover:border-primary hover:text-primary transition"
-                        >
+                        {/* L'input file vive DENTRO l'etichetta: così un click
+                            sull'etichetta apre davvero il selettore di file */}
+                        <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-full border border-dashed px-4 py-2 text-sm text-muted-foreground hover:border-primary hover:text-primary transition">
                           <ImagePlus className="size-4" />
                           {avatarFile ? 'Cambia avatar' : 'Scegli avatar'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0]
+                              e.target.value = '' // permette di riscegliere lo stesso file
+                              if (!f) return
+                              setAvatarFile(f)
+                              setAvatarPreview(anteprimaFile(f))
+                            }}
+                          />
                         </label>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0]
-                            if (!f) return
-                            setAvatarFile(f)
-                            setAvatarPreview(anteprimaFile(f))
-                          }}
-                        />
                       </div>
                     </div>
                     <div className="space-y-3">
                       <label className="text-sm font-medium">Immagine di copertina</label>
-                      <div className="relative group aspect-[16/6] rounded-xl overflow-hidden border border-muted">
-                        {coverPreview && (
-                          <img src={coverPreview} alt="Copertina" className="size-full object-cover" />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCoverFile(null)
-                            setCoverPreview(anteprimaDaPercorso(profilo?.cover_url))
-                          }}
-                          className="absolute -right-2 -bottom-2 size-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition"
-                          aria-label="Rimuovi copertina"
-                          disabled={!coverPreview}
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
-                          <label
-                            className="block cursor-pointer flex flex-col items-center gap-2 px-4 py-3 text-center text-white font-medium"
-                          >
-                            <ImagePlus className="size-5" />
-                            {coverFile ? 'Cambia copertina' : 'Aggiungi copertina'}
-                          </label>
+                      <div className="relative group">
+                        {/* Cornice con i bordi arrotondati che taglia l'immagine */}
+                        <div className="aspect-[16/6] rounded-xl overflow-hidden border border-muted">
+                          {coverPreview && (
+                            <img src={coverPreview} alt="Copertina" className="size-full object-cover" />
+                          )}
                         </div>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0]
-                            if (!f) return
-                            setCoverFile(f)
-                            setCoverPreview(anteprimaFile(f))
-                          }}
-                        />
+                        {coverPreview && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCoverFile(null)
+                              setCoverPreview(anteprimaDaPercorso(profilo?.cover_url))
+                            }}
+                            className="absolute -right-1 -top-1 z-10 size-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition"
+                            aria-label="Rimuovi copertina"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        )}
+                        {/* L'etichetta copre tutta l'area e contiene l'input:
+                            senza copertina è sempre visibile, altrimenti appare
+                            al passaggio del mouse */}
+                        <label
+                          className={
+                            'absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-2 px-4 py-3 text-center font-medium transition ' +
+                            (coverPreview
+                              ? 'bg-black/40 text-white opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                              : 'border border-dashed text-muted-foreground hover:border-primary hover:text-primary')
+                          }
+                        >
+                          <ImagePlus className="size-5" />
+                          {coverFile ? 'Cambia copertina' : 'Aggiungi copertina'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0]
+                              e.target.value = '' // permette di riscegliere lo stesso file
+                              if (!f) return
+                              setCoverFile(f)
+                              setCoverPreview(anteprimaFile(f))
+                            }}
+                          />
+                        </label>
                       </div>
                     </div>
                   </div>

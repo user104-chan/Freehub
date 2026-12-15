@@ -156,7 +156,7 @@ export default function Profilo() {
         <div className="mt-6 sm:mt-0 sm:absolute sm:-bottom-10 sm:left-6 sm:z-10">
           <Avatar persona={persona} className="size-20 ring-4 ring-background sm:size-24" />
         </div>
-        <div className="mt-10 sm:mt-24 sm:ml-28 sm:z-10">
+        <div className="mt-10 sm:mt-24 sm:ml-36 sm:z-10">
           <h1 className="text-2xl font-bold leading-tight">{persona.nome}</h1>
           {/* Distintivo del ruolo, quando non è il semplice «utente» */}
           {persona.ruolo && persona.ruolo !== 'utente' && (
@@ -221,10 +221,10 @@ export default function Profilo() {
         </div>
       </section>
 
-      {/* Seguaci e seguiti, contati dal database */}
+      {/* Iscritti e seguiti, contati dal database */}
       <p className="text-sm text-muted-foreground">
         <strong className="font-medium text-foreground">{statistiche.seguaci}</strong>{' '}
-        {statistiche.seguaci === 1 ? 'seguace' : 'seguaci'} ·{' '}
+        {statistiche.seguaci === 1 ? 'iscritto' : 'iscritti'} ·{' '}
         <strong className="font-medium text-foreground">{statistiche.seguiti}</strong>{' '}
         {statistiche.seguiti === 1 ? 'seguito' : 'seguiti'}
       </p>
