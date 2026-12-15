@@ -464,15 +464,25 @@ drop policy if exists "File leggibili da tutti" on storage.objects;
 create policy "File leggibili da tutti" on storage.objects
   for select using (bucket_id = 'freehub');
 
+-- I percorsi sono del tipo utenti/<id-utente>/<prefisso>/<file>:
+-- la cartella personale è la SECONDA cartella del percorso, non la prima.
 drop policy if exists "Caricamento nella propria cartella" on storage.objects;
 create policy "Caricamento nella propria cartella" on storage.objects
   for insert to authenticated
-  with check (bucket_id = 'freehub' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (
+    bucket_id = 'freehub'
+    and (storage.foldername(name))[1] = 'utenti'
+    and (storage.foldername(name))[2] = auth.uid()::text
+  );
 
 drop policy if exists "Cancellazione dei propri file" on storage.objects;
 create policy "Cancellazione dei propri file" on storage.objects
   for delete to authenticated
-  using (bucket_id = 'freehub' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (
+    bucket_id = 'freehub'
+    and (storage.foldername(name))[1] = 'utenti'
+    and (storage.foldername(name))[2] = auth.uid()::text
+  );
 
 -- ═══════════════════════════════════════════════════════════════════════
 -- (FASE 6) INTERAZIONI — alimenta il feed «Per te»

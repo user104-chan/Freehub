@@ -36,7 +36,7 @@ function generaPercorso(idUtente, nomeFile, prefisso = '') {
 function erroreLeggibile(errore) {
   const testo = errore?.message ?? String(errore)
   if (testo.includes('security policy') || testo.includes('row-level')) {
-    return "l'archivio non ti permette questa operazione (cartella sbagliata?)"
+    return "l'archivio ha rifiutato l'operazione: le regole di sicurezza del bucket bloccano questa cartella (riesegui la sezione «ARCHIVIO FILE» di schema.sql nell'editor SQL di Supabase)"
   }
   return testo
 }
