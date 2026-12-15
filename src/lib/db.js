@@ -93,6 +93,7 @@ function personaDaProfilo(profilo) {
     bio: profilo.bio ?? '',
     ruolo: profilo.ruolo ?? 'utente',
     avatar_url: profilo.avatar_url ?? null,
+    cover_url: profilo.cover_url ?? null,
     creato_il: profilo.creato_il,
     avatar_iniziali: inizialiDaNome(nome),
     colore_avatar: coloreDaUsername(username),

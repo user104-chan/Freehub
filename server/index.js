@@ -446,7 +446,7 @@ app.get('/api/authors/:username', endpoint(async (req, res) => {
   }
   const { data: profilo, error } = await supabasePubblico
     .from('profiles')
-    .select('id, username, nome, bio, avatar_url, ruolo, creato_il')
+    .select('id, username, nome, bio, avatar_url, cover_url, ruolo, creato_il')
     .eq('username', req.params.username)
     .maybeSingle()
   if (error) throw erroreHttp(503, 'Non è stato possibile caricare il profilo Supabase.')
