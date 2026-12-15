@@ -76,7 +76,7 @@ describe('estensioneDi — la stessa lettura del client e del server (B1)', () =
     expect(ESTENSIONI_PIATTAFORMA.libro).toContain('epub')
     expect(ESTENSIONI_PIATTAFORMA.web).toEqual(['html'])
     expect(ESTENSIONI_PIATTAFORMA.windows).toContain('exe')
-    expect(LIMITI.dimensioneMassimaFile).toBe(100 * 1024 * 1024)
+    expect(LIMITI.dimensioneMassimaFile).toBe(200 * 1024 * 1024)
   })
 })
 

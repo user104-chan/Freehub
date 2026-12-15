@@ -49,10 +49,10 @@ describe('validaPubblicazione (B1 + A4)', () => {
     expect(risultato?.message).toContain('zip, exe, msi')
   })
 
-  it('rifiuta un file sopra i 100 MB', () => {
+  it('rifiuta un file sopra i 200 MB', () => {
     const corpo = corpoValido()
-    corpo.files = [{ ...baseFile('windows', 101 * MB) }]
-    expect(validaPubblicazione(corpo, UTENTE)?.message).toContain('100 MB')
+    corpo.files = [{ ...baseFile('windows', 201 * MB) }]
+    expect(validaPubblicazione(corpo, UTENTE)?.message).toContain('200 MB')
   })
 
   it('rifiuta un libro con estensione sbagliata', () => {
@@ -98,7 +98,7 @@ describe('validaPubblicazione (B1 + A4)', () => {
   })
 
   it('blocca la pubblicazione oltre la quota per utente', () => {
-    const precedenti = [{ files: [{ file_dimensione: 490 * MB }] }]
+    const precedenti = [{ files: [{ file_dimensione: 1010 * MB }] }]
     const risultato = validaPubblicazione(
       corpoValido({ files: [baseFile('windows', 20 * MB)] }),
       UTENTE,

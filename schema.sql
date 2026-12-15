@@ -453,7 +453,7 @@ create policy "Cancellazione della propria libreria" on public.reading
 -- Ogni utente può scrivere SOLO nella propria cartella: utenti/<suo-id>/…
 -- ─────────────────────────────────────────────────────────────────────
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('freehub', 'freehub', true, 104857600)   -- 100 MB per file, come LIMITI.dimensioneMassimaFile
+values ('freehub', 'freehub', true, 209715200)   -- 200 MB per file, come LIMITI.dimensioneMassimaFile
 on conflict (id) do update set file_size_limit = excluded.file_size_limit;
 -- Nota: i tipi MIME si possono restringere nel pannello Supabase (Storage →
 -- bucket freehub → Allowed MIME types) o con «allowed_mime_types»: la lista

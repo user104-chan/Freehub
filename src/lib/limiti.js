@@ -5,9 +5,9 @@
  */
 
 export const LIMITI = {
-  dimensioneMassimaFile: 100 * 1024 * 1024, // 100 MB per singolo file
-  dimensioneMassimaImmagine: 2 * 1024 * 1024, // 2 MB per copertina e screenshot (dopo compressione WebP lato client)
-  quotaPerUtente: 500 * 1024 * 1024, // 500 MB totali per utente
+  dimensioneMassimaFile: 200 * 1024 * 1024, // 200 MB per singolo file
+  dimensioneMassimaImmagine: 4 * 1024 * 1024, // 4 MB per copertina e screenshot (dopo compressione WebP lato client)
+  quotaPerUtente: 1024 * 1024 * 1024, // 1 GB totali per utente
   massimoFilePerProgetto: 6, // un file per piattaforma (giochi e app)
   massimoImmagini: 6, // copertina a parte: al massimo 6 screenshot
 }

@@ -6,9 +6,9 @@
  * Regole (condivise con il client in src/lib/limiti.js):
  *  - il file di un libro è EPUB, PDF o TXT, nella cartella dell'autore;
  *  - i giochi e le app hanno un file per piattaforma, con l'estensione
- *    prevista, dentro la quota dei 100 MB per file;
+ *    prevista, dentro il limite di 200 MB per file;
  *  - copertina e screenshot sono immagini nella cartella dell'autore;
- *  - la quota di spazio per utente (500 MB) non viene superata.
+ *  - la quota di spazio per utente (1 GB) non viene superata.
  */
 import { LIMITI, ESTENSIONI_PIATTAFORMA, ESTENSIONI_IMMAGINI, estensioneDi } from '../src/lib/limiti.js'
 
@@ -55,7 +55,7 @@ export function validaPubblicazione(
       return { status: 400, message: 'Il file del libro non è valido: sono ammessi EPUB, PDF o TXT.' }
     }
     if ((Number(file_dimensione) || 0) > LIMITI.dimensioneMassimaFile) {
-      return { status: 400, message: 'Il file del libro supera il limite di 100 MB.' }
+      return { status: 400, message: `Il file del libro supera il limite di ${LIMITI.dimensioneMassimaFile / (1024 * 1024)} MB.` }
     }
   } else {
     for (const f of Array.isArray(files) ? files : []) {
@@ -67,7 +67,7 @@ export function validaPubblicazione(
         }
       }
       if ((f.file_dimensione ?? 0) > LIMITI.dimensioneMassimaFile) {
-        return { status: 400, message: `Il file «${f.file_nome}» supera il limite di 100 MB.` }
+        return { status: 400, message: `Il file «${f.file_nome}» supera il limite di ${LIMITI.dimensioneMassimaFile / (1024 * 1024)} MB.` }
       }
       if (!percorsoValido(f.file_path, idUtente)) {
         return { status: 400, message: `Percorso del file «${f.file_nome}» non valido.` }
@@ -98,7 +98,7 @@ export function validaPubblicazione(
       ? Number(file_dimensione) || 0
       : (Array.isArray(files) ? files : []).reduce((t, f) => t + (f.file_dimensione ?? 0), 0))
   if (nuovoTotale > LIMITI.quotaPerUtente) {
-    return { status: 400, message: 'Hai raggiunto la tua quota di spazio (500 MB): elimina un progetto per liberare spazio.' }
+    return { status: 400, message: `Hai raggiunto la tua quota di spazio (${LIMITI.quotaPerUtente / (1024 * 1024 * 1024)} GB): elimina un progetto per liberare spazio.` }
   }
 
   return null

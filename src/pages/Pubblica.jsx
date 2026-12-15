@@ -159,6 +159,7 @@ export default function Pubblica() {
   const [licenza, setLicenza] = useState('')
   // Immagini
   const [copertina, setCopertina] = useState(null)
+  const [anteprimaCopertina, setAnteprimaCopertina] = useState(null)
   const [schermate, setSchermate] = useState([])
   // Stato d'invio
   const [errore, setErrore] = useState(null)
@@ -225,7 +226,7 @@ export default function Pubblica() {
       if (tipo === 'libro') {
         if (!file) throw new Error('Trascina o scegli il file del libro.')
         if (file.size > LIMITI.dimensioneMassimaFile) {
-          throw new Error('Il file supera il limite di 100 MB.')
+          throw new Error(`Il file supera il limite di ${LIMITI.dimensioneMassimaFile / (1024 * 1024)} MB.`)
         }
         estensioneLibro = (file.name.split('.').pop() ?? '').toLowerCase()
         if (!['epub', 'pdf', 'txt'].includes(estensioneLibro)) {
@@ -241,7 +242,7 @@ export default function Pubblica() {
         }
         for (const { piattaforma, file: f } of elencoFile) {
           if (f.size > LIMITI.dimensioneMassimaFile) {
-            throw new Error(`Il file per ${ETICHETTA_PIATTAFORMA[piattaforma]} supera il limite di 100 MB.`)
+            throw new Error(`Il file per ${ETICHETTA_PIATTAFORMA[piattaforma]} supera il limite di ${LIMITI.dimensioneMassimaFile / (1024 * 1024)} MB.`)
           }
           if (piattaforma === 'web' && !f.name.toLowerCase().endsWith('.html')) {
             throw new Error("Per la piattaforma «Web» serve un file .html autonomo (l'archivio zip con più file arriverà più avanti).")
@@ -392,7 +393,7 @@ export default function Pubblica() {
                       <>
                         <p className="font-medium">Trascina qui il file, o premi per sceglierlo</p>
                         <p className="text-xs text-muted-foreground">
-                          Massimo 100 MB · EPUB, PDF o TXT
+                          Massimo {LIMITI.dimensioneMassimaFile / (1024 * 1024)} MB · EPUB, PDF o TXT
                         </p>
                       </>
                     )}
@@ -570,7 +571,11 @@ export default function Pubblica() {
                     {copertina.name}
                     <button
                       type="button"
-                      onClick={() => setCopertina(null)}
+                      onClick={() => {
+                        if (anteprimaCopertina) URL.revokeObjectURL(anteprimaCopertina)
+                        setCopertina(null)
+                        setAnteprimaCopertina(null)
+                      }}
                       aria-label="Togli la copertina"
                       className="text-muted-foreground hover:text-foreground"
                     >
@@ -583,7 +588,14 @@ export default function Pubblica() {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => setCopertina(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null
+                    e.target.value = '' // permette di riscegliere lo stesso file
+                    // Anteprima immediata: URL locale del file scelto (niente caricamento ora)
+                    if (anteprimaCopertina) URL.revokeObjectURL(anteprimaCopertina)
+                    setCopertina(f)
+                    setAnteprimaCopertina(f ? URL.createObjectURL(f) : null)
+                  }}
                   aria-label="Scegli la copertina"
                 />
               </div>
@@ -622,7 +634,7 @@ export default function Pubblica() {
                   </ul>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Le immagini vengono compresse in WebP direttamente nel browser (max 2 MB ciascuna).
+                  Le immagini vengono compresse in WebP direttamente nel browser (massimo {LIMITI.dimensioneMassimaImmagine / (1024 * 1024)} MB ciascuna).
                 </p>
               </div>
             </CardContenuto>
@@ -675,7 +687,7 @@ export default function Pubblica() {
           </p>
           <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
             <div className="relative">
-              <Copertina progetto={bozza} mostraTitolo={false} className="aspect-[4/3] w-full" />
+              <Copertina progetto={bozza} url={anteprimaCopertina} mostraTitolo={false} className="aspect-[4/3] w-full" />
               <BadgeTipo tipo={tipo} className="absolute left-2 top-2 shadow" />
             </div>
             <div className="space-y-1 p-3">
@@ -688,7 +700,7 @@ export default function Pubblica() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Carica una copertina per mostrarla nell'anteprima.
+            L'anteprima segue titolo, tipo e copertina che scegli qui a fianco.
           </p>
         </aside>
       </div>
