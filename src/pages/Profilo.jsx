@@ -240,7 +240,7 @@ export default function Profilo() {
           profilo. Sono la somma dei contatori dei tuoi progetti già caricati,
           senza nessuna chiamata nuova al database. */}
       {èIlTuoProfilo && progetti.length > 0 && (
-        <section aria-label="Le tue statistiche" className="grid grid-cols-3 gap-3 sm:max-w-md">
+        <section aria-label="Le tue statistiche" className="mx-auto grid grid-cols-3 gap-3 sm:max-w-md">
           {[
             { etichetta: 'Mi piace', valore: somma(progetti, 'like_count'), icona: '❤' },
             { etichetta: 'Download', valore: somma(progetti, 'download_count'), icona: '⬇' },
