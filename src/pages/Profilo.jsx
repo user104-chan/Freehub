@@ -153,44 +153,59 @@ export default function Profilo() {
             </div>
           </div>
         )}
-        <div className="mt-6 sm:mt-0 sm:absolute sm:-bottom-10 sm:left-6 sm:z-10">
-          <Avatar persona={persona} className="size-20 ring-4 ring-background sm:size-24" />
+        {/* Foto del profilo in riga con nome e @username */}
+        <div className="mt-6 flex items-center gap-4">
+          <Avatar persona={persona} className="size-20 ring-4 ring-background sm:size-24 shrink-0" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <h1 className="text-2xl font-bold leading-tight">{persona.nome}</h1>
+              {/* Distintivo del ruolo, quando non è il semplice «utente» */}
+              {persona.ruolo && persona.ruolo !== 'utente' && (
+                <span
+                  className={
+                    'inline-flex items-center rounded-full px-2 py-0.5 text-xs text-white ' +
+                    (persona.ruolo === 'admin'
+                      ? 'bg-red-500'
+                      : persona.ruolo === 'moderatore'
+                        ? 'bg-blue-500'
+                        : 'bg-[#01875F]')
+                  }
+                >
+                  {persona.ruolo === 'admin'
+                    ? 'Admin'
+                    : persona.ruolo === 'moderatore'
+                      ? 'Moderatore'
+                      : 'Creatore'}
+                </span>
+              )}
+              {persona.verificato && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-500 px-2 py-0.5 text-xs text-white">
+                  <span className="text-[10px]">✓</span> Verificato
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground">@{persona.username}</p>
+          </div>
         </div>
-        <div className="mt-10 sm:mt-24 sm:ml-36 sm:z-10">
-          <h1 className="text-2xl font-bold leading-tight">{persona.nome}</h1>
-          {/* Distintivo del ruolo, quando non è il semplice «utente» */}
-          {persona.ruolo && persona.ruolo !== 'utente' && (
-            <span
-              className={
-                'ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-xs text-white align-middle ' +
-                (persona.ruolo === 'admin'
-                  ? 'bg-red-500'
-                  : persona.ruolo === 'moderatore'
-                    ? 'bg-blue-500'
-                    : 'bg-[#01875F]')
-              }
-            >
-              {persona.ruolo === 'admin'
-                ? 'Admin'
-                : persona.ruolo === 'moderatore'
-                  ? 'Moderatore'
-                  : 'Creatore'}
-            </span>
-          )}
-          {persona.verificato && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-blue-500 px-2 py-0.5 text-xs text-white">
-              <span className="text-[10px]">✓</span> Verificato
-            </span>
-          )}
-          <p className="text-sm text-muted-foreground">@{persona.username}</p>
-          {persona.bio && <p className="mt-2 max-w-xl text-sm">{persona.bio}</p>}
-          <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <CalendarDays className="size-3.5" aria-hidden="true" />
-            Iscritto {tempoTrascorso(persona.creato_il)} · {progetti.length}{' '}
-            {progetti.length === 1 ? 'progetto' : 'progetti'}
-          </p>
+        {persona.bio && <p className="mt-3 max-w-xl text-sm">{persona.bio}</p>}
+        <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <CalendarDays className="size-3.5" aria-hidden="true" />
+          Iscritto {tempoTrascorso(persona.creato_il)} · {progetti.length}{' '}
+          {progetti.length === 1 ? 'progetto' : 'progetti'}
+        </p>
+        {/* Iscritti e seguiti: sotto la bio, al centro */}
+        <div className="mt-3 flex items-center justify-center gap-6 text-sm text-muted-foreground">
+          <span>
+            <strong className="font-medium text-foreground">{statistiche.seguaci}</strong>{' '}
+            {statistiche.seguaci === 1 ? 'iscritto' : 'iscritti'}
+          </span>
+          <span aria-hidden="true" className="text-border">·</span>
+          <span>
+            <strong className="font-medium text-foreground">{statistiche.seguiti}</strong>{' '}
+            {statistiche.seguiti === 1 ? 'seguito' : 'seguiti'}
+          </span>
         </div>
-        <div className="sm:absolute sm:top-6 sm:right-6 sm:z-10 flex items-center gap-2">
+        <div className="mt-4 sm:absolute sm:top-6 sm:right-6 sm:z-10 flex items-center gap-2">
           {èIlTuoProfilo ? (
             <Bottone variante="contorno" dimensione="sm" comeFiglio>
               <Link to="/impostazioni">
@@ -220,14 +235,6 @@ export default function Profilo() {
           )}
         </div>
       </section>
-
-      {/* Iscritti e seguiti, contati dal database */}
-      <p className="text-sm text-muted-foreground">
-        <strong className="font-medium text-foreground">{statistiche.seguaci}</strong>{' '}
-        {statistiche.seguaci === 1 ? 'iscritto' : 'iscritti'} ·{' '}
-        <strong className="font-medium text-foreground">{statistiche.seguiti}</strong>{' '}
-        {statistiche.seguiti === 1 ? 'seguito' : 'seguiti'}
-      </p>
 
       {/* (Fase 6) Statistiche dello sviluppatore: visibili solo a te, sul tuo
           profilo. Sono la somma dei contatori dei tuoi progetti già caricati,
