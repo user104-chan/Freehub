@@ -182,7 +182,7 @@ FreeHub/
 ├── schema.sql                  TUTTO il SQL: tabelle, RLS, trigger, funzioni, bucket
 ├── supabase/functions/r2-sign  Edge Function: URL firmati R2 (chiavi solo sul server)
 ├── index.html                  Pagina base (tema scuro applicato subito)
-├── public/                     favicon.svg · _redirects (per Cloudflare Pages)
+├── public/                     favicon.svg · _redirects (per Netlify/Pages)
 ├── src/
 │   ├── main.jsx                Avvio di React e del router
 │   ├── App.jsx                 Tabella delle rotte
@@ -226,12 +226,13 @@ Il punteggio «Di tendenza» esiste in due forme identiche: in JavaScript in `sr
 punteggio = (like*1 + commenti*2 + download*0.5) / (ore_dalla_pubblicazione + 2)^1.5
 ```
 
-## Pubblicare il sito su Cloudflare Pages
+## Pubblicare il sito (Netlify, gratuito — Cloudflare Pages va bene uguale)
 
 1. `npm run build` produce la cartella `dist/`.
-2. Su Pages collega il repository: comando di build `npm run build`, cartella `dist`.
-3. Cloudflare Pages statico serve solo il frontend: pubblica anche `server/index.js` e PocketBase su un host Node e inoltra `/api` a quel servizio; configura lì `PB_URL`, `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD`, `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`. Non mettere le credenziali PocketBase nelle variabili `VITE_*` (in produzione `pb_data/` va su disco persistente e va fatto un backup regolare).
-4. Il file `public/_redirects` è già pronto per le rotte frontend. Un dominio personale si collega dopo, senza cambiare il codice.
+2. Su **Netlify** (piano gratuito, senza carta) collega il repository: comando di build `npm run build`, cartella `dist`; oppure trascina la cartella `dist` su app.netlify.com/drop. Ottieni `nome.netlify.app`.
+3. Il frontend è statico: pubblica anche `server/index.js` e PocketBase su un host Node (Render, Koyeb o un VPS) e imposta lì `PB_URL`, `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD`, `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`. Non mettere le credenziali PocketBase nelle variabili `VITE_*` (in produzione `pb_data/` va su disco persistente e va fatto un backup regolare).
+4. Sul frontend imposta `VITE_API_BASE_URL` con l'URL pubblico dell'API; sull'API imposta `ALLOWED_ORIGINS` con il dominio Netlify (es. `https://nome.netlify.app`).
+5. Il file `public/_redirects` è già pronto per le rotte frontend (formato condiviso con Cloudflare Pages). Un dominio personale si collega dopo, senza cambiare il codice.
 
 **Prima di aprire al pubblico**, segui la [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md):
 variabili d'ambiente complete, backup di PocketBase, sicurezza (CORS, HTTPS,

@@ -84,16 +84,22 @@ curl -s http://127.0.0.1:8090/api/health   # deve rispondere 200
 
 ```
 Browser
-  → Cloudflare Pages (frontend statico, HTTPS incluso)      sito
+  → Netlify (frontend statico, HTTPS incluso)               sito
   → Node API su host separato (server/index.js, :3001)      dati/moderazione
       → PocketBase su disco persistente (127.0.0.1:8090)    SQLite
-      → Supabase Auth/Storage o Cloudflare R2               account e file
+      → Supabase Auth/Storage o Backblaze B2                account e file
 ```
+
+> Cloudflare Pages va bene uguale (il file `public/_redirects` è compatibile
+> con entrambi). Le istruzioni qui sotto usano **Netlify**: piano gratuito
+> senza carta di credito, dominio `nome.netlify.app`.
 
 ### Passi
 
-1. **Frontend su Cloudflare Pages**: imposta build `npm run build`, cartella
-   `dist`, e le variabili `VITE_*` (solo quelle) nel pannello Pages.
+1. **Frontend su Netlify**: collegare il repository Git (build `npm run build`,
+   cartella `dist`) e impostare SOLO le variabili `VITE_*` nel pannello
+   (Site settings → Environment variables), fra cui `VITE_API_BASE_URL` con
+   l'URL pubblico dell'API. In alternativa: `netlify deploy --prod --dir=dist`.
 2. **API su un host Node** (Railway/Fly/VPS): `npm ci --omit=dev` poi
    `node server/index.js`; inserisci `.env` (sez. 1). Davanti all'API metti un
    reverse proxy HTTPS (Caddy/Nginx o quello della piattaforma).
