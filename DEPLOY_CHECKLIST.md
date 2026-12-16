@@ -24,8 +24,10 @@ Copia `.env.example` in `.env` sul server dell'API e compila:
 | `VITE_DATA_BACKEND` | Browser | `mongodb` = passa dall'API (predefinito) |
 | `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` | Browser | Solo chiavi **anon** (pubbliche per progetto) |
 | `SUPABASE_SERVICE_ROLE_KEY` | API (solo server) | Serve a cancellare davvero l'utente Auth quando un account viene eliminato; **MAI nel browser** |
-| `VITE_ARCHIVIO` | Browser | `supabase` (predefinito) oppure `r2` |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Solo nella Edge Function `r2-sign` (via `supabase secrets set`) | MAI nel browser, niente prefisso `VITE_` |
+| `VITE_ARCHIVIO` | Browser | `supabase` (predefinito), `b2` (Backblaze B2) oppure `r2` |
+| `VITE_ARCHIVIO_BASE_PUBBLICO` | Browser | Solo con `b2`: URL pubblico del bucket, es. `https://f003.backblazeb2.com/file/Freehub1` |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `r2`: solo nella Edge Function `r2-sign` (via `supabase secrets set`); `b2`: solo API Node | MAI nel browser, niente prefisso `VITE_` |
+| `B2_ENDPOINT`, `B2_DOWNLOAD_URL` | API (solo server) | Solo con `b2`: endpoint S3 e dominio pubblico di B2 |
 
 Regole ferree:
 
@@ -136,6 +138,12 @@ supabase functions deploy r2-sign
 limite 100 MB/file incluso; i **tipi MIME** si restringono nel pannello
 Supabase (Storage → bucket freehub → Allowed MIME types; la lista condivisa è
 in `src/lib/limiti.js` → `MIME_BUCKETS`). ☐ Fallo nel pannello.
+☐ Con `VITE_ARCHIVIO=b2` (Backblaze B2): bucket in lettura **pubblica**
+(Bucket Settings → «Files in Bucket are: Public» — 1 click dal pannello B2);
+CORS con regole PUT/DELETE dall'origin del sito e GET pubblico
+(PutBucketCors, già provato in sviluppo); limite file lato API (200 MB in
+`src/lib/limiti.js`); B2 non offre limiti MIME per chiave: la convalida è
+solo server-side. ☐ Controlla anche il cap di banda del piano gratuito.
 ☐ Con `VITE_ARCHIVIO=r2`: funzione distribuita e caricamento provato.
 
 ---
