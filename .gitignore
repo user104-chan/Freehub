@@ -13,3 +13,6 @@ pocketbase/
 # File di sistema
 .DS_Store
 *.local
+
+# File temporanei della CLI Supabase
+supabase/.temp/
