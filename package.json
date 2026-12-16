@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=20.19.0"
   },
-  "description": "FreeHub \u2014 condividi giochi, app e libri: installa, leggi, commenta. Gratis e open source.",
+  "description": "FreeHub — condividi giochi, app e libri: installa, leggi, commenta. Gratis e open source.",
   "scripts": {
     "dev": "vite",
     "dev:web": "vite",
@@ -24,6 +24,7 @@
     "@radix-ui/react-slot": "^1.1.0",
     "@radix-ui/react-tabs": "^1.1.1",
     "@supabase/supabase-js": "^2.46.0",
+    "aws4fetch": "^1.0.20",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cors": "^2.8.6",

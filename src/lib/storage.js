@@ -1,12 +1,15 @@
 /**
  * LIVELLO DI ARCHIVIAZIONE DEI FILE (vincolo n. 5: un solo livello dati).
  *
- * Due modalità, scelta con VITE_ARCHIVIO in .env:
+ * Tre modalità, scelta con VITE_ARCHIVIO in .env:
  *  - 'supabase' (predefinita, per provare subito): bucket pubblico «freehub»
  *    su Supabase Storage. Ogni utente scrive solo in utenti/<suo-id>/…
- *  - 'r2' (Cloudflare R2, come da specifiche): il browser chiede a una
- *    funzione server (Edge Function «r2-sign») un URL FIRMATO per caricare
- *    o scaricare: le chiavi R2 non arrivano mai nel browser.
+ *  - 'b2' (Backblaze B2, compatibile S3): il browser chiede all'API Node
+ *    (POST /api/archivio/firma) un URL FIRMATO per caricare o cancellare:
+ *    le chiavi non arrivano mai nel browser. I download sono pubblici
+ *    (bucket in lettura pubblica, VITE_ARCHIVIO_BASE_PUBBLICO).
+ *  - 'r2' (Cloudflare R2, come da specifiche): stesso schema, ma la firma
+ *    arriva dalla Edge Function «r2-sign» di Supabase.
  *
  * In modalità demo (nessuna chiave configurata) le funzioni non toccano
  * la rete e restituiscono valori nulli.
@@ -16,7 +19,9 @@ import { supabase } from '@/lib/supabase'
 
 const BUCKET = 'freehub'
 const ambiente = import.meta.env ?? {}
-const MODALITA = ambiente.VITE_ARCHIVIO === 'r2' ? 'r2' : 'supabase'
+const MODALITA = ['b2', 'r2'].includes(ambiente.VITE_ARCHIVIO) ? ambiente.VITE_ARCHIVIO : 'supabase'
+// Base pubblico dell'archivio esterno (modalità b2), es. https://f003.backblazeb2.com/file/Freehub1
+const BASE_PUBBLICO = ambiente.VITE_ARCHIVIO_BASE_PUBBLICO ?? ''
 
 // 'demo' | 'supabase' | 'r2' — usato per i messaggi all'utente
 export function archivioAttivo() {
@@ -41,6 +46,26 @@ function erroreLeggibile(errore) {
   return testo
 }
 
+// Chiede all'API Node un URL firmato per l'archivio esterno (modalità b2).
+async function firmaDaApi(azione, percorso, tipoContenuto) {
+  const { data, error } = await supabase.auth.getSession()
+  if (error || !data.session?.access_token) {
+    throw new Error("Per caricare i file devi aver effettuato l'accesso.")
+  }
+  const apiBase = ambiente.VITE_API_BASE_URL ?? ''
+  const risposta = await fetch(`${apiBase}/api/archivio/firma`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${data.session.access_token}`,
+    },
+    body: JSON.stringify({ azione, percorso, tipoContenuto }),
+  })
+  const dati = await risposta.json().catch(() => ({}))
+  if (!risposta.ok) throw new Error(dati.error ?? `Firma dell'archivio non riuscita (codice ${risposta.status}).`)
+  return dati.url
+}
+
 /**
  * Carica un file e restituisce il percorso da salvare nel database.
  * opzioni: { prefisso: 'coperture/' | 'immagini/' | '' }
@@ -56,7 +81,16 @@ export async function caricaFile(file, opzioni = {}) {
   const percorso = generaPercorso(utente.id, file.name, opzioni.prefisso ?? '')
   const tipoContenuto = file.type || 'application/octet-stream'
 
-  if (MODALITA === 'r2') {
+  if (MODALITA === 'b2') {
+    // 1) chiedi l'URL firmato alla nostra API  2) carica direttamente su B2
+    const url = await firmaDaApi('put', percorso, tipoContenuto)
+    const risposta = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': tipoContenuto },
+      body: file,
+    })
+    if (!risposta.ok) throw new Error(`Caricamento sull'archivio non riuscito (codice ${risposta.status}).`)
+  } else if (MODALITA === 'r2') {
     // 1) chiedi l'URL firmato alla funzione server  2) carica direttamente su R2
     const { data, error } = await supabase.functions.invoke('r2-sign', {
       body: { azione: 'put', percorso, tipoContenuto },
@@ -82,14 +116,19 @@ export async function caricaFile(file, opzioni = {}) {
 // l'indirizzo dal percorso, senza chiamate di rete. Null in demo.
 export function urlPubblico(percorso) {
   if (!supabase || !percorso) return null
+  if (MODALITA === 'b2') {
+    if (!BASE_PUBBLICO) return null
+    return `${BASE_PUBBLICO}/${percorso}`
+  }
   const { data } = supabase.storage.from(BUCKET).getPublicUrl(percorso)
   return data?.publicUrl ?? null
 }
 
-// URL per SCARICARE un file (il pulsante Installa). Con R2 è un URL
-// firmato generato al momento dalla funzione server.
+// URL per SCARICARE un file (il pulsante Installa). Con gli archivi esterni
+// il bucket è pubblico in lettura: l'URL è quello pubblico e stabile.
 export async function urlDownload(percorso) {
   if (!supabase || !percorso) return null
+  if (MODALITA === 'b2') return urlPubblico(percorso)
   if (MODALITA === 'r2') {
     const { data, error } = await supabase.functions.invoke('r2-sign', {
       body: { azione: 'get', percorso },
@@ -103,6 +142,10 @@ export async function urlDownload(percorso) {
 // Rimuove un file (usato quando l'admin o l'autore eliminano un progetto)
 export async function eliminaFile(percorso) {
   if (!supabase || !percorso) return
+  if (MODALITA === 'b2') {
+    await firmaDaApi('delete', percorso)
+    return
+  }
   if (MODALITA === 'r2') {
     await supabase.functions.invoke('r2-sign', { body: { azione: 'delete', percorso } })
     return

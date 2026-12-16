@@ -9,7 +9,8 @@ import { createClient } from '@supabase/supabase-js'
 import { valutaContenuto } from '../src/lib/moderazione.js'
 import { punteggioTendenza } from '../src/lib/trending.js'
 import { EMAIL_CONTATTO } from '../src/lib/contatto.js'
-import { validaPubblicazione } from './validazione.mjs'
+import { validaPubblicazione, percorsoValido } from './validazione.mjs'
+import * as archivioS3 from './s3.mjs'
 import { LIMITI } from '../src/lib/limiti.js'
 import { scansionaBuffer } from './clamav.js'
 
@@ -1027,6 +1028,38 @@ app.post('/api/reports', limiteSegnalazioni, routeProtetta(async (req, res) => {
   }
   await db.collection('reports').insertOne(segnalazione)
   res.status(201).json({ id: segnalazione.id })
+}))
+
+/* ── Firma URL per l'archivio S3 esterno (Backblaze B2, modalità «b2») ──
+   Il browser chiede qui un URL firmato (valido 1 ora) e poi carica o
+   cancella il file DIRETTAMENTE sull'archivio: le chiavi non arrivano mai
+   nel browser. Ogni utente può firmare solo percorsi nella SUA cartella
+   «utenti/<suo-id>/…»; admin e moderatori possono firmare qualunque
+   percorso «utenti/…» (serve per la pulizia dei contenuti rimossi). */
+app.post('/api/archivio/firma', limiteAzione, routeProtetta(async (req, res) => {
+  if (!archivioS3.configurato()) {
+    throw erroreHttp(503, "Archivio esterno non configurato: impostare B2_ENDPOINT e B2_DOWNLOAD_URL in .env.")
+  }
+  const { azione, percorso, tipoContenuto } = req.body ?? {}
+  const isStaff = ['moderatore', 'admin'].includes(req.account.ruolo)
+
+  if (!['put', 'delete'].includes(azione)) {
+    throw erroreHttp(400, 'Operazione di archivio non valida.')
+  }
+  // L'utente firma solo nella propria cartella; lo staff, in qualunque «utenti/…»
+  const autorizzato = percorsoValido(percorso, req.account.id) ||
+    (isStaff && typeof percorso === 'string' && percorso.startsWith('utenti/'))
+  if (!autorizzato) {
+    throw erroreHttp(403, 'Percorso non consentito: ogni account usa solo la propria cartella.')
+  }
+  if (azione === 'put' && (typeof tipoContenuto !== 'string' || tipoContenuto.length > 100)) {
+    throw erroreHttp(400, 'Tipo di file mancante o non valido.')
+  }
+
+  const url = azione === 'put'
+    ? await archivioS3.firmaPut(percorso, tipoContenuto)
+    : await archivioS3.firmaDelete(percorso)
+  res.json({ url })
 }))
 
 // Elenco segnalazioni (solo staff): arricchito con un'etichetta leggibile e,
