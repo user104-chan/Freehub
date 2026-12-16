@@ -57,6 +57,20 @@ export async function firmaPut(percorso, tipoContenuto, secondi = 3600) {
   return firmata.url
 }
 
+/**
+ * URL firmato per LEGGERE (GET) o per interrogare le intestazioni (HEAD).
+ * Serve all'API per scaricare i file dal bucket privato e ridistribuirli
+ * al browser (rotta /api/archivio/file).
+ */
+export async function firmaGet(percorso, secondi = 3600, metodo = 'GET') {
+  const url = new URL(`${ENDPOINT}/${BUCKET}/${percorso}`)
+  url.searchParams.set('X-Amz-Expires', String(secondi))
+  const firmata = await client().sign(new Request(url, { method: metodo }), {
+    aws: { signQuery: true },
+  })
+  return firmata.url
+}
+
 /** URL firmato per CANCELLARE (DELETE). */
 export async function firmaDelete(percorso, secondi = 3600) {
   const url = new URL(`${ENDPOINT}/${BUCKET}/${percorso}`)

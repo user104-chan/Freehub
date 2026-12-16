@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
 import express from 'express'
 import helmet from 'helmet'
 import cors from 'cors'
@@ -1060,6 +1061,111 @@ app.post('/api/archivio/firma', limiteAzione, routeProtetta(async (req, res) => 
     ? await archivioS3.firmaPut(percorso, tipoContenuto)
     : await archivioS3.firmaDelete(percorso)
   res.json({ url })
+}))
+
+/* Invia al browser un file letto dall'archivio, CON RIPRESA AUTOMATICA:
+   se la connessione verso B2 cade a metà (capita su trasferimenti lunghi),
+   riprende con «Range: bytes=N-» finché il file non è completo. I percorsi
+   sono immutabili (contengono il timestamp del caricamento), quindi la
+   ripresa è sempre sicura. Fallisce solo dopo «tentativi» interruzioni. */
+async function inviaConRipresa(percorso, res, tentativi = 5) {
+  let scritti = 0
+  let totale = null
+
+  for (let tentativo = 0; tentativo <= tentativi; tentativo++) {
+    const opzioni = {}
+    if (scritti > 0) opzioni.headers = { Range: `bytes=${scritti}-` }
+    const risposta = await fetch(await archivioS3.firmaGet(percorso), opzioni)
+    if (risposta.status === 404) throw erroreHttp(404, 'File non trovato.')
+    if (!risposta.ok || !risposta.body) {
+      throw erroreHttp(502, "Non è stato possibile leggere il file dall'archivio.")
+    }
+    if (tentativo === 0) {
+      // La lunghezza e il tipo valgono per il file INTERO: li dichiariamo subito una volta sola.
+      const lunghezza = risposta.headers.get('content-length')
+      if (lunghezza) {
+        totale = Number(lunghezza) + scritti
+        res.setHeader('Content-Length', String(totale))
+      }
+      res.setHeader('Content-Type', risposta.headers.get('content-type') ?? 'application/octet-stream')
+    }
+
+    // Copia il flusso verso la risposta, contando i byte e gestendo le cadute.
+    const esito = await new Promise((risolto) => {
+      const flusso = Readable.fromWeb(risposta.body)
+      let concluso = false
+      const ferma = (fine) => {
+        if (concluso) return
+        concluso = true
+        flusso.destroy()
+        risolto(fine)
+      }
+      flusso.on('data', (blocco) => { scritti += blocco.length })
+      flusso.on('error', () => ferma('caduto'))
+      flusso.on('end', () => ferma('finito'))
+      res.on('close', () => ferma('client-andato'))
+      flusso.pipe(res, { end: false })
+    })
+
+    if (esito === 'client-andato') return
+    // «finito» senza aver scritto tutto = interruzione silenziosa: si riprende uguale
+    if (totale !== null && scritti >= totale) break
+    if (esito === 'finito' && totale === null) break
+    if (tentativo === tentativi) {
+      throw erroreHttp(502, 'La lettura del file si è interrotta troppo spesso: riprova.')
+    }
+    // il ciclo riparte con Range: bytes=<scritti>-
+  }
+
+  res.end()
+}
+
+/* ── Distribuzione file dal bucket privato (modalità «b2») ──────────────
+   Il bucket B2 resta PRIVATO: è questa rotta a leggere il file con un URL
+   firmato (server-side) e a ridistribuirlo al browser. Copertine, avatar e
+   download passano tutti da qui: il browser non parla mai con B2 e i file
+   non sono accessibili da fuori (vincolo «tutto avviene sul sito»).
+   Con ?scarica=1 il file arriva come allegato (pulsante Installa). */
+app.get(/^\/api\/archivio\/file\/(.+)$/, endpoint(async (req, res) => {
+  if (!archivioS3.configurato()) {
+    throw erroreHttp(503, "Archivio esterno non configurato: impostare B2_ENDPOINT e B2_DOWNLOAD_URL in .env.")
+  }
+  const percorso = decodeURIComponent(req.params[0] ?? '')
+  // Percorsi ammessi: solo la cartella utenti/…, niente risalite di directory
+  if (
+    !percorso.startsWith('utenti/') ||
+    percorso.includes('..') ||
+    percorso.length > 500
+  ) {
+    throw erroreHttp(400, 'Percorso non valido.')
+  }
+
+  const nomeFile = String(req.query.nome ?? percorso.split('/').pop() ?? 'file')
+
+  // HEAD: solo intestazioni, senza scaricare il file (curl -I, alcuni client)
+  if (req.method === 'HEAD') {
+    // L'URL è firmato per HEAD: la fetch deve usare lo stesso metodo
+    const risposta = await fetch(await archivioS3.firmaGet(percorso, 3600, 'HEAD'), { method: 'HEAD' })
+    if (risposta.status === 404) throw erroreHttp(404, 'File non trovato.')
+    if (!risposta.ok) throw erroreHttp(502, "Non è stato possibile leggere il file dall'archivio.")
+    res.setHeader('Content-Type', risposta.headers.get('content-type') ?? 'application/octet-stream')
+    if (risposta.headers.get('content-length')) {
+      res.setHeader('Content-Length', risposta.headers.get('content-length'))
+    }
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+    if (req.query.scarica !== undefined) {
+      res.setHeader('Content-Disposition', `attachment; filename="${nomeFile.replace(/[^\w.\- ]/g, '_')}"`)
+    }
+    return res.end()
+  }
+
+  // I percorsi contengono il timestamp del caricamento: il contenuto non
+  // cambia mai a parità di percorso, quindi la cache può restare a lungo.
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+  if (req.query.scarica !== undefined) {
+    res.setHeader('Content-Disposition', `attachment; filename="${nomeFile.replace(/[^\w.\- ]/g, '_')}"`)
+  }
+  await inviaConRipresa(percorso, res)
 }))
 
 // Elenco segnalazioni (solo staff): arricchito con un'etichetta leggibile e,

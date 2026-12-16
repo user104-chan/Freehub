@@ -153,20 +153,18 @@ I giochi e le app possono avere un **file diverso per piattaforma**: macOS, Wind
 Il livello file è sostituibile senza toccare il resto del sito: si sceglie con `VITE_ARCHIVIO` in `.env`.
 
 - **Predefinito (`VITE_ARCHIVIO=supabase`)**: bucket pubblico «freehub» su Supabase Storage — subito funzionante, zero configurazioni extra.
-- **Backblaze B2 (`VITE_ARCHIVIO=b2`)**, S3-compatibile e con 10 GB gratuiti: il browser chiede all'**API Node** (`POST /api/archivio/firma`) un URL firmato per caricare o cancellare — le chiavi non arrivano mai nel browser. Attivazione:
+- **Backblaze B2 (`VITE_ARCHIVIO=b2`)**, S3-compatibile e con 10 GB gratuiti: il bucket può restare **privato**. Il browser chiede all'**API Node** (`POST /api/archivio/firma`) un URL firmato per caricare, e legge/scarica i file dalla rotta `GET /api/archivio/file/…`, che li ridistribuisce con URL firmati lato server — le chiavi non arrivano mai nel browser e i file non sono raggiungibili da fuori. Attivazione:
   1. Su backblaze.com crea un bucket (es. `Freehub1`) e una **Application Key** limitata a quel bucket.
-  2. Imposta il bucket in lettura **pubblica** (Bucket Settings → «Files in Bucket are: Public»): i download pubblici usano `https://fXXX.backblazeb2.com/file/NomeBucket/…`.
-  3. In `.env`:
+  2. In `.env`:
      ```
      VITE_ARCHIVIO=b2
-     VITE_ARCHIVIO_BASE_PUBBLICO=https://fXXX.backblazeb2.com/file/NomeBucket
      B2_ENDPOINT=https://s3.TUO-REGIONE.backblazeb2.com
      B2_DOWNLOAD_URL=https://fXXX.backblazeb2.com
      R2_ACCESS_KEY_ID=…          # keyID dell'Application Key
      R2_SECRET_ACCESS_KEY=…      # applicationKey
      R2_BUCKET=NomeBucket
      ```
-  4. CORS: regole già previste (PUT/DELETE dall'origin del sito, GET pubblico). Possono essere impostate dall'API S3 di B2 (`PutBucketCors`).
+  3. CORS sul bucket: regole per PUT/DELETE dall'origin del sito (i download passano dall'API, non toccano B2 direttamente). Possono essere impostate dall'API S3 di B2 (`PutBucketCors`).
 - **Cloudflare R2 (`VITE_ARCHIVIO=r2`)**, come da specifiche: caricamenti e download passano da **URL firmati** generati dalla funzione server `supabase/functions/r2-sign/index.ts` — le chiavi R2 non arrivano mai nel browser. Attivazione:
   ```bash
   brew install supabase/tap/supabase

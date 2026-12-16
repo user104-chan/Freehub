@@ -7,7 +7,8 @@
  *  - 'b2' (Backblaze B2, compatibile S3): il browser chiede all'API Node
  *    (POST /api/archivio/firma) un URL FIRMATO per caricare o cancellare:
  *    le chiavi non arrivano mai nel browser. I download sono pubblici
- *    (bucket in lettura pubblica, VITE_ARCHIVIO_BASE_PUBBLICO).
+ *    il browser parla solo con l'API (/api/archivio/firma per i caricamenti,
+ *    /api/archivio/file per lettura e download: il bucket resta privato).
  *  - 'r2' (Cloudflare R2, come da specifiche): stesso schema, ma la firma
  *    arriva dalla Edge Function «r2-sign» di Supabase.
  *
@@ -20,8 +21,9 @@ import { supabase } from '@/lib/supabase'
 const BUCKET = 'freehub'
 const ambiente = import.meta.env ?? {}
 const MODALITA = ['b2', 'r2'].includes(ambiente.VITE_ARCHIVIO) ? ambiente.VITE_ARCHIVIO : 'supabase'
-// Base pubblico dell'archivio esterno (modalità b2), es. https://f003.backblazeb2.com/file/Freehub1
-const BASE_PUBBLICO = ambiente.VITE_ARCHIVIO_BASE_PUBBLICO ?? ''
+// Base dell'API Node (modalità b2): in sviluppo il proxy di Vite la inoltra,
+// in produzione è il dominio dell'API (VITE_API_BASE_URL).
+const API_BASE = ambiente.VITE_API_BASE_URL ?? ''
 
 // 'demo' | 'supabase' | 'r2' — usato per i messaggi all'utente
 export function archivioAttivo() {
@@ -112,23 +114,25 @@ export async function caricaFile(file, opzioni = {}) {
   return percorso
 }
 
-// URL pubblico stabile (copertine e screenshot). Sincrono: costruisce
+// URL pubblico stabile (copertine, avatar, screenshot). Sincrono: costruisce
 // l'indirizzo dal percorso, senza chiamate di rete. Null in demo.
+// In modalità b2 il bucket resta PRIVATO: il file viene distribuito dalla
+// nostra API (/api/archivio/file), che lo legge con un URL firmato.
 export function urlPubblico(percorso) {
   if (!supabase || !percorso) return null
-  if (MODALITA === 'b2') {
-    if (!BASE_PUBBLICO) return null
-    return `${BASE_PUBBLICO}/${percorso}`
-  }
+  if (MODALITA === 'b2') return `${API_BASE}/api/archivio/file/${percorso}`
   const { data } = supabase.storage.from(BUCKET).getPublicUrl(percorso)
   return data?.publicUrl ?? null
 }
 
-// URL per SCARICARE un file (il pulsante Installa). Con gli archivi esterni
-// il bucket è pubblico in lettura: l'URL è quello pubblico e stabile.
+// URL per SCARICARE un file (il pulsante Installa). In modalità b2 passa
+// dalla stessa rotta dell'API, con ?scarica=1 per riceverlo come allegato.
 export async function urlDownload(percorso) {
   if (!supabase || !percorso) return null
-  if (MODALITA === 'b2') return urlPubblico(percorso)
+  if (MODALITA === 'b2') {
+    const nome = encodeURIComponent(percorso.split('/').pop() ?? 'file')
+    return `${API_BASE}/api/archivio/file/${percorso}?scarica=1&nome=${nome}`
+  }
   if (MODALITA === 'r2') {
     const { data, error } = await supabase.functions.invoke('r2-sign', {
       body: { azione: 'get', percorso },
