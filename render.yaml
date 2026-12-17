@@ -1,0 +1,49 @@
+# Blueprint di Render: crea il servizio API+PocketBase con un click.
+# https://render.com/docs/blueprint-spec
+# Le variabili «sync: false» le compili tu nel pannello al momento del deploy
+# (mai nel codice, mai nel repository).
+
+services:
+  - type: web
+    name: freehub
+    runtime: node
+    plan: free
+    nodeVersion: 22.20.0
+    healthCheckPath: /api/projects
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/render-avvia.mjs
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PB_VERSION
+        value: 0.40.6
+      - key: PB_URL
+        value: http://127.0.0.1:8090
+      - key: PB_BACKUP_MINUTI
+        value: 10
+      - key: PB_BACKUP_COPIE
+        value: 7
+      - key: PB_SUPERUSER_EMAIL
+        sync: false
+      - key: PB_SUPERUSER_PASSWORD
+        sync: false
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: B2_ENDPOINT
+        sync: false
+      - key: B2_DOWNLOAD_URL
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: PUBLIC_SITE_URL
+        sync: false
