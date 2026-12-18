@@ -1,140 +1,61 @@
-# Guida: mettere FreeHub online (Netlify + Render, gratis)
+# Guida: mettere FreeHub online (Mac + tunnel + Netlify, gratis)
 
-Questa guida porta il sito da «funziona sul mio Mac» a «raggiungibile da tutti»,
-usando solo piani gratuiti. Niente carta di credito.
+Questa è la configurazione che funziona davvero sul Mac dell'autore (dicembre 2026).
+Niente carte di credito: Render, Koyeb e Hugging Face Spaces ora chiedono carta o
+abbonamento PRO anche per i piani «gratuiti», quindi l'API resta sul Mac pubblico
+tramite un tunnel.
 
 ```
 Visitatori
    │
    ▼
-Netlify  ─────────────►  frontend (le pagine), gratis, sempre acceso
-   │
+Netlify  ─────────────►  frontend (le pagine statiche), gratis, sempre online
+   │                        (cartella dist trascinata su app.netlify.com/drop)
    ▼
-Render  ──────────────►  API Node + PocketBase, gratis*
-   │                      (*si "addormenta" dopo 15 minuti senza visite:
-   ▼                       la prima visita dopo la pausa attende ~1 minuto)
-Backblaze B2  ────────►  file degli utenti + COPIA DI SICUREZZA del database
-Supabase  ────────────►  accessi e profili (già configurato)
+Mac di casa  ──────────►  API Node + PocketBase (come in locale)
+   │                        pubblico tramite tunnel HTTPS loca.lt
+   ▼
+Backblaze B2  ─────────►  file degli utenti (bucket privato, servito dall'API)
+Supabase  ──────────────►  accessi e profili (già configurato)
 ```
 
-**Perché c'è il backup su B2:** su Render gratuito il disco si svuota a ogni
-riavvio. Il sito è già preparato (`server/pb-backup.mjs`): ogni 10 minuti
-salva il database su B2 e lo ripristina automaticamente quando il servizio
-riparte. I dati non si perdono.
+## Cosa è già pronto
 
----
+- **API pubblica**: `https://loose-friends-flash.loca.lt` (verificata: elenco
+  progetti, avatar, download)
+- **Frontend compilato** con l'URL dell'API incorporato: cartella `dist/`
+- **Backup del database**: su B2 ogni 10 minuti (`server/pb-backup.mjs`) se in
+  futuro si sposta l'API su un server
 
-## Passo 1 — Metti il codice su GitHub (15 minuti, una volta sola)
+## Pubblicare le pagine su Netlify (5 minuti)
 
-Render e Netlify prendono il codice da GitHub (gratuito).
+1. Vai su **app.netlify.com** → **Sign up with GitHub** (account gratuito,
+   nessuna carta)
+2. Apri **https://app.netlify.com/drop**
+3. Trascina la cartella **`dist`** del progetto FreeHub nella pagina
+4. Il sito è online su `https://<nome-scelto>.netlify.app`
 
-1. Crea un account su **github.com** (se non ce l'hai).
-2. Su GitHub, in alto a destra: **+ → New repository**.
-   - Nome: `FreeHub`
-   - Visibilità: **Private** (oppure Public: il codice è open source, ma
-     attenzione: restano fuori le chiavi, che stanno solo nel `.env` locale)
-   - NON aggiungere README né altre impostazioni: lascia tutto vuoto.
-   - Clicca **Create repository**.
-3. Nel Terminale, dentro la cartella del progetto:
+Per aggiornare il sito: `VITE_API_BASE_URL=<url-api> npm run build` e trascina
+nuovamente `dist` (o collega il repository GitHub su Netlify per l'auto-deploy).
 
-   ```bash
-   git checkout prelaunch-fixes
-   git remote add origin https://github.com/TUO-NOME/FreeHub.git
-   git push -u origin prelaunch-fixes
-   ```
+## Limiti di questa configurazione (leggere)
 
-   (Ti chiederà l'accesso a GitHub: segui le istruzioni a schermo.)
+- **L'indirizzo del tunnel cambia a ogni riavvio** del tunnel (`localtunnel`
+  assegna un sottodominio casuale). Finché il tunnel resta in esecuzione, l'indirizzo
+  resta lo stesso.
+- **API, PocketBase e tunnel girano come processi di questa sessione**: chiudendo
+  l'app di sviluppo si fermano. Per un sito sempre online servono un server
+  (Render+VPS) o Tailscale sul Mac (richiede la password del Mac per l'installazione).
+- **Il Mac deve restare acceso** e collegato a internet.
+- In modalità sviluppo l'API accetta richieste da qualunque origine (CORS aperto):
+  antesponi `ALLOWED_ORIGINS` con il dominio Netlify se passi in produzione.
 
-> ⚠️ Il file `.env` (con le chiavi) e la cartella `pocketbase/` (database
-> locale) NON vengono pubblicati: sono esclusi dal repository da `.gitignore`.
+## Passaggi per un sito permanente e stabile
 
----
-
-## Passo 2 — Crea l'API su Render (15 minuti)
-
-1. Vai su **render.com** e crea un account gratuito (puoi accedere con GitHub).
-2. In alto: **New + → Web Service**.
-3. Seleziona il repository **FreeHub** (ti farà collegare GitHub).
-4. Render legge il file `render.yaml` del progetto e precompila quasi tutto:
-   - **Branch**: `prelaunch-fixes`
-   - **Build command**: `npm ci --omit=dev`
-   - **Start command**: `node server/render-avvia.mjs`
-5. Ti chiederà le **variabili d'ambiente** (quelle segnate `sync: false`).
-   Copiale dal file `.env` del tuo Mac (mai incollare il file intero!):
-
-   | Variabile | Valore |
-   | --- | --- |
-   | `PB_SUPERUSER_EMAIL` | quella del tuo `.env` |
-   | `PB_SUPERUSER_PASSWORD` | quella del tuo `.env` |
-   | `VITE_SUPABASE_URL` | quella del tuo `.env` |
-   | `VITE_SUPABASE_ANON_KEY` | quella del tuo `.env` |
-   | `SUPABASE_SERVICE_ROLE_KEY` | quella del tuo `.env` |
-   | `B2_ENDPOINT` | `https://s3.eu-central-003.backblazeb2.com` |
-   | `B2_DOWNLOAD_URL` | `https://f003.backblazeb2.com` |
-   | `R2_ACCESS_KEY_ID` | la keyID B2 |
-   | `R2_SECRET_ACCESS_KEY` | l'applicationKey B2 |
-   | `R2_BUCKET` | `Freehub1` |
-   | `ALLOWED_ORIGINS` | *(lo compili al Passo 3)* |
-   | `PUBLIC_SITE_URL` | *(lo compili al Passo 3)* |
-
-6. Clicca **Apply** / **Create Web Service**.
-7. Guarda i log: vedrai scaricare PocketBase, ripristinare il database dal
-   backup B2 (col progetto «test» già dentro) e avviare l'API. Quando leggi
-   qualcosa come «Your service is live», segna l'indirizzo del servizio:
-   qualcosa tipo `https://freehub-xxxx.onrender.com` — è **l'URL dell'API**.
-
-**Prova:** apri `https://freehub-xxxx.onrender.com/api/projects` nel browser:
-deve rispondere con un elenco JSON.
-
----
-
-## Passo 3 — Pubblica il frontend su Netlify (10 minuti)
-
-1. Vai su **app.netlify.com** e crea un account gratuito.
-2. **Add new site → Import an existing project → GitHub** → scegli **FreeHub**.
-3. Impostazioni:
-   - **Branch to deploy**: `prelaunch-fixes`
-   - **Build command**: `npm run build`
-   - **Publish directory**: `dist`
-4. Apri **Advanced → Add environment variable** e aggiungi SOLO queste
-   (sono variabili pubbliche del browser, nessun segreto):
-
-   | Variabile | Valore |
-   | --- | --- |
-   | `VITE_DATA_BACKEND` | `mongodb` |
-   | `VITE_USE_REMOTE_DATA` | `true` |
-   | `VITE_API_BASE_URL` | `https://freehub-xxxx.onrender.com` *(URL del Passo 2)* |
-   | `VITE_SUPABASE_URL` | quella del tuo `.env` |
-   | `VITE_SUPABASE_ANON_KEY` | quella del tuo `.env` |
-   | `VITE_ARCHIVIO` | `b2` |
-
-5. Clicca **Deploy site**. Dopo qualche minuto il sito è online su
-   `https://<nome-scelto>.netlify.app` — segna questo indirizzo.
-
----
-
-## Passo 4 — Completa i due indirizzi incrociati (5 minuti)
-
-1. Su **Render** → il tuo servizio → **Environment** → modifica:
-   - `ALLOWED_ORIGINS` = `https://<nome-scelto>.netlify.app`
-   - `PUBLIC_SITE_URL` = `https://<nome-scelto>.netlify.app`
-   - **Save** (riavvia da solo).
-2. Su **Netlify** non serve nulla d'altro: l'aggiornamento è già pubblicato.
-
-**Prova finale:** apri `https://<nome-scelto>.netlify.app`, cerca «test»,
-apri il progetto e clicca **Installa per Mac**: il DMG si scarica.
-
----
-
-## Cose da sapere
-
-- **Il sonno di Render**: dopo 15 minuti senza visite il servizio si spegne;
-  alla visita successiva riparte in ~1 minuto (il pulsante Installa darà
-  l'impressione di girare al vuoto un attimo: è normale). Se ti annoia,
-  il piano a 7 $/mese di Render non dorme mai.
-- **Il database è protetto**: backup su B2 ogni 10 minuti e a ogni spegnimento;
-  le ultime 7 copie vengono conservate. Per ripristinare manualmente: i file
-  `backup-pocketbase/*.zip` nel bucket `Freehub1`.
-- **Il dominio vero**: quando comprerai un dominio (es. `freehub.it`), lo
-  colleghi da Netlify (Domain settings) senza cambiare il codice.
-- **Aggiornare il sito**: basta fare `git push` — Netlify e Render ridistribuiscono da soli.
+1. **Tailscale sul Mac** (gratuito): `brew install --cask tailscale`, poi
+   `tailscale login` e `tailscale funnel 3001` — indirizzo HTTPS fisso
+   `https://<mac>.<tailnet>.ts.net`. Richiede la password del Mac una volta sola.
+2. **Oppure Render/VPS** con carta: lo script di deploy è già pronto
+   (`render.yaml`, `server/render-avvia.mjs`, backup su B2 incluso).
+3. Quando l'API avrà un indirizzo fisso, aggiorna `VITE_API_BASE_URL` e
+   `ALLOWED_ORIGINS` sul frontend e ricompila.
